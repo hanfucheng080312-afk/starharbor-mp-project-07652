@@ -5,20 +5,20 @@
     "verification/sha256_manifest.json",
     "verification/verification_report.md"
   ],
-  "file_count": 43,
-  "tree_sha256": "f334cf0059db9ad651f1cce2218493bea0122f7217a58f13fd05e0e92708ef73",
+  "file_count": 45,
+  "tree_sha256": "0ff034cb9a244a6eb8525a25ccba3fb3bcd43eb1aff15daea046f11f6543c8d9",
   "files": {
     "DELIVERY_SPEC.md": {
-      "sha256": "40ec268a33b370fd93a88ba27581a9272e97d3edc17c00dd57c46040f9c7212e",
-      "bytes": 12328
+      "sha256": "ce20b6106d7a5b61f89f051ae1701e00f39712e057ec37b4964339cf153a34f2",
+      "bytes": 12530
     },
     "LICENSE_AND_PROVENANCE.md": {
       "sha256": "9f87dc356692ad0a55ef646e7fe117a05a97fdf15bc54d2da6d4f650cca97d9d",
       "bytes": 7079
     },
     "README.md": {
-      "sha256": "3273bbc7dfe0bd5e76fc7a65c472083ba99bcefeca31120e7c1db787f0e452c0",
-      "bytes": 7777
+      "sha256": "c72a27cc4d7eeec4bb1bcc32606b69ac3fb5e23deb0150c0cf4b1d6488f18562",
+      "bytes": 7937
     },
     "assets/cargo_pod.svg": {
       "sha256": "d7a0ed1999d0ad60a924b51b52258c8feb89a109bde72589b4773b0d27ce72b0",
@@ -41,8 +41,8 @@
       "bytes": 7136
     },
     "client/src/app.js": {
-      "sha256": "3be7ef01758fe0398fdc758aeaa5432042cc6772ae6cd360549d1c73086ed037",
-      "bytes": 31038
+      "sha256": "0095ac4b00da4a5e602df2ce5131905b80332d4e4133572a88a2b894f6ec6da9",
+      "bytes": 35261
     },
     "client/src/prediction.js": {
       "sha256": "c385a1b352da8691fe09f42ee0f116132ed093cf1fa9838e0814269a0ec9ec58",
@@ -57,12 +57,12 @@
       "bytes": 2941
     },
     "client/src/touch_controls.js": {
-      "sha256": "2cf189a9c235dd80cbeec74c39235cfe09856342c0018a8329e7284a2b094f6b",
-      "bytes": 2603
+      "sha256": "227d9491fda34053896125f9932f72a5fade1f2683be58cb76341b90020d974e",
+      "bytes": 2754
     },
     "client/styles/starharbor.css": {
-      "sha256": "82beafd2c0533397b7a390dd0c44704dac3bdeaad18c0515e14e2a245a177ba4",
-      "bytes": 17309
+      "sha256": "e7b2ef229eb9a1af925898d584dbca52f8738a9feb79e0b826ce94c1f1c46e7c",
+      "bytes": 20097
     },
     "design_docs/01_protocol_spec.md": {
       "sha256": "d1eb9bf6a5afa61e2bd52b92d4d1cd528555eb4e57e794e81305dc21860f1cb8",
@@ -129,52 +129,60 @@
       "bytes": 4365
     },
     "verification/evidence/e2e_run_result.json": {
-      "sha256": "28b886bc26b5c8f876a8692871852136d24845c6407a47c93e0243ac5c6250d0",
-      "bytes": 4445
+      "sha256": "5994d061f2db97fd4c386a5a5566f1316d53b7fa6d00f6e7363299cdca82dd7f",
+      "bytes": 6024
     },
     "verification/evidence/screenshots/01_lobby_desktop_1440.png": {
-      "sha256": "c74c91b8662d2e69fa0203fd68e233786ca00a3744b4504d043e32ecf7231755",
-      "bytes": 347672
+      "sha256": "1a324f92e1a98677cb4d416fd7df2fc465534a9811179e38d92cad745d196202",
+      "bytes": 347595
     },
     "verification/evidence/screenshots/02_match_4p_ghost_active.png": {
-      "sha256": "ed891297e33c1a3027ca4914625926283464d98b55dd84d7bc9da89b608a3fa1",
-      "bytes": 364660
+      "sha256": "c69d4b112f9f1ea72c0154063288722a1c5f0ee160d39d27789a314ddf0da030",
+      "bytes": 364590
     },
     "verification/evidence/screenshots/03_latency_150ms_rtt.png": {
-      "sha256": "6e639ebb6568e9296e23c1b05fcd4bb701ef5b4c1d35f2cf212a3fdf18d5513c",
-      "bytes": 357264
+      "sha256": "64d381b0c0369e23c31b71cfaabcec436b076d94b0b5adb0e7ceb0a8ab70f969",
+      "bytes": 357089
     },
     "verification/evidence/screenshots/04_spectator_mode_1280.png": {
-      "sha256": "6610808f113fcde0569f782026ba4d92ed4521891c3137a1bc104f835eac6d12",
-      "bytes": 336049
+      "sha256": "ce7663857104f4a542989c6037c938204bcd9c85af38ba132c69a291e3d1bb48",
+      "bytes": 335149
     },
     "verification/evidence/screenshots/05_reconnect_banner.png": {
-      "sha256": "6eed3260f557215ef4e571aeb0dec95e02ddc0483130ac8a6abcee7c4d15cdf9",
-      "bytes": 342274
+      "sha256": "60222f82df8a3f479b91722cd93ee45ba1bd16e3afe6bf61ef4e604cd0c9a252",
+      "bytes": 346513
     },
     "verification/evidence/screenshots/06_mobile_390x844.png": {
-      "sha256": "9f7c195b01ed9f342e5509d584d7fb8d46ccab00c74524a45e7b8b943c4973f1",
-      "bytes": 134587
+      "sha256": "7d36d5788163d7e843f02b51308a3746c984ba2033cbde317b051c9aba6ebd47",
+      "bytes": 134027
     },
     "verification/evidence/screenshots/07_ui_error_feedback_1440.png": {
-      "sha256": "c3fd640154b86d3b14798307f53633d41adbf293f5e20792dd3c3a159578ae42",
-      "bytes": 346907
+      "sha256": "0f0cb73a9f664ceb5ba72b357873a7b8c21c79d1a7b572ba80f7ea65f9cd5100",
+      "bytes": 346669
     },
     "verification/evidence/screenshots/08_mobile_lobby_390x844.png": {
-      "sha256": "701ad2696a908e75ee9582e5dfd9f2e33d8b9a000237d259d59915032798ac57",
-      "bytes": 128213
+      "sha256": "5b63a9c56349dd11f7be3ec8407d2cd00fe88a210d0a4be668550732ef813008",
+      "bytes": 127903
     },
     "verification/evidence/screenshots/09_mobile_landscape_844x390.png": {
-      "sha256": "f5ab65816cff638e8de3208e2b298b251bd0d0b5721a577a71a3484fe2572ada",
-      "bytes": 123391
+      "sha256": "18605489d25f469cd0b2fcc663c01351b0b14e128e3319b486ecd5db84d6f70a",
+      "bytes": 120778
     },
     "verification/evidence/screenshots/10_tablet_touch_1024x768.png": {
-      "sha256": "1745a762722c3030f8a63f2b8bf171f75c50b88bd6481596fdda4a8104bb34f7",
-      "bytes": 250416
+      "sha256": "a336004fa2854fb5807c2f2da31aba6ae365142380578ad301dc7a5e1434182d",
+      "bytes": 253907
+    },
+    "verification/evidence/screenshots/11_landscape_960x540.png": {
+      "sha256": "bfa302f49f30b7dc1f4e5fddb2e2da1f8febd051c3f04813e230b762a1dc9928",
+      "bytes": 179211
+    },
+    "verification/evidence/screenshots/12_narrow_landscape_568x320.png": {
+      "sha256": "96b3d87bba7bf4a2312f4c1dbfa176ffffda0533efd0bf547010fa7189b5a0c3",
+      "bytes": 82883
     },
     "verification/verify_e2e_browser.mjs": {
-      "sha256": "991e20fcd2b94602ed87c80132e65d9eb4d3654bf5d0db991c0371addbc09d71",
-      "bytes": 35605
+      "sha256": "5369f8ca85e780ac2f47e64846d18492141158d53828fd637c083bdb8d6ae2cc",
+      "bytes": 45573
     },
     "verification/verify_mp_pack.mjs": {
       "sha256": "ebfe400af8e382c80c682f11fd2eef9f382d3f58ac54dd0ac4c6f5036c583bcb",

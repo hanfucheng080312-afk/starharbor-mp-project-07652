@@ -125,21 +125,27 @@ body {
     gap: 5px;
   }
   .control-panel .room-list {
-    max-height: 126px;
+    max-height: 158px;
     overflow-y: auto;
     scrollbar-width: thin;
-    padding-right: 2px;
+    scrollbar-color: rgba(56, 189, 248, 0.55) #0a1627;
+    padding-right: 4px;
   }
+  .control-panel .room-list::-webkit-scrollbar { width: 6px; }
+  .control-panel .room-list::-webkit-scrollbar-track { background: #0a1627; border-radius: 999px; }
+  .control-panel .room-list::-webkit-scrollbar-thumb { background: rgba(56, 189, 248, 0.55); border-radius: 999px; }
 }
 
 @media (min-width: 981px) and (max-width: 1180px) {
   .shell { padding: 8px 11px 12px; }
   .topbar { padding: 7px 11px; gap: 6px; margin-bottom: 8px; }
-  .subtitle { display: none; }
-  .brand h1 { font-size: 0.96rem; }
+  .brand-en, .subtitle { display: none; }
+  .brand h1 { font-size: 0.96rem; white-space: nowrap; }
   .workspace-grid { grid-template-columns: 312px 1fr; gap: 10px; }
   .control-panel { max-height: calc(100vh - 76px); }
-  .control-panel .room-list { max-height: 108px; }
+  .control-panel .room-list { max-height: 138px; }
+  .control-panel .room-card { padding: 5px 8px; gap: 6px; }
+  .control-panel .room-card .btn.compact { min-height: 24px; padding: 2px 7px; font-size: 0.7rem; }
 }
 
 .panel {
@@ -247,11 +253,11 @@ input::placeholder { color: #8da4be; }
 }
 .roster-compact .empty-hint { grid-column: 1 / -1; }
 .member-card {
-  padding: 5px 8px;
+  padding: 4px 7px;
   border-radius: 8px;
   background: #0a1627;
   border: 1px solid var(--border);
-  font-size: 0.75rem;
+  font-size: 0.74rem;
   min-width: 0;
 }
 .member-card strong {
@@ -259,6 +265,10 @@ input::placeholder { color: #8da4be; }
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.member-card .room-meta {
+  gap: 1px 4px;
+  font-size: 0.67rem;
 }
 .member-card.cyan { border-left: 4px solid var(--cyan); }
 .member-card.solar { border-left: 4px solid var(--solar); }
@@ -455,9 +465,13 @@ input::placeholder { color: #8da4be; }
   justify-content: center;
   align-items: center;
   gap: 8px;
-  background: rgba(5, 12, 23, 0.84);
+  background: radial-gradient(circle at center, rgba(7, 16, 29, 0.96) 0%, rgba(5, 12, 23, 0.88) 100%);
   padding: 20px;
   text-align: center;
+}
+body.match-finished #arenaLabelLayer {
+  opacity: 0.1;
+  transition: opacity 140ms ease;
 }
 .match-banner h2 { margin: 0; font-size: 1.45rem; color: #f8fafc; }
 .match-banner p { margin: 0 0 8px; font-size: 0.92rem; color: #cbd5e1; }
@@ -536,103 +550,162 @@ body.touch-active .controls-hint { display: none; }
   .controls-hint { display: none; }
 }
 
-/* Compact landscape mobile layout (e.g. 844x390): lobby folds away during match,
-   canvas scales by available viewport height, stick & pulse flank left/right strictly above the fold! */
-@media (max-height: 520px) and (orientation: landscape) {
-  .shell { padding: 4px 8px 6px; }
-  .topbar {
-    padding: 4px 8px;
-    gap: 6px;
-    margin-bottom: 4px;
-    flex-wrap: nowrap;
-  }
-  .brand img { width: 22px; height: 22px; }
-  .brand h1 { font-size: 0.84rem; white-space: nowrap; }
-  .brand-en, .subtitle { display: none; }
-  .scoreboard { padding: 2px 8px; gap: 6px; font-size: 0.76rem; white-space: nowrap; }
-  .status-pills { gap: 4px; flex-wrap: nowrap; }
-  .pill { padding: 2px 6px; font-size: 0.68rem; white-space: nowrap; }
-  .topbar .btn.compact { min-height: 24px; padding: 2px 6px; font-size: 0.68rem; white-space: nowrap; }
-  .reconnect-bar, .spectator-bar { padding: 4px 10px; margin-bottom: 4px; font-size: 0.74rem; }
+/* Dynamic height-aware flanking landscape layout (driven by body.compact-landscape so there is
+   no 520->521px cliff: covers 568x320, 600x360, 640x360, 844x390, 960x520/521/540, 900x600, 1024x600
+   while preserving exact 1080:640 canvas ratio and keeping essential topbar controls inside viewport). */
+body.compact-landscape .shell { padding: 4px 8px 6px; }
+body.compact-landscape .topbar {
+  padding: 4px 8px;
+  gap: 6px;
+  margin-bottom: 4px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+body.compact-landscape .brand img { width: 22px; height: 22px; flex-shrink: 0; }
+body.compact-landscape .brand h1 { font-size: 0.84rem; white-space: nowrap; }
+body.compact-landscape .brand-en,
+body.compact-landscape .subtitle { display: none; }
+body.compact-landscape .scoreboard {
+  padding: 2px 8px;
+  gap: 6px;
+  font-size: 0.76rem;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+body.compact-landscape .status-pills {
+  gap: 4px;
+  flex-wrap: nowrap;
+  min-width: 0;
+  flex-shrink: 0;
+}
+body.compact-landscape .pill { padding: 2px 6px; font-size: 0.68rem; white-space: nowrap; }
+body.compact-landscape .topbar .btn.compact {
+  min-height: 24px;
+  padding: 2px 6px;
+  font-size: 0.68rem;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+body.compact-landscape .reconnect-bar,
+body.compact-landscape .spectator-bar { padding: 4px 10px; margin-bottom: 4px; font-size: 0.74rem; }
 
-  body.in-match:not(.landscape-lobby-open) .workspace-grid {
-    grid-template-columns: 1fr;
-    gap: 0;
-  }
-  body.in-match:not(.landscape-lobby-open) .control-panel {
-    display: none;
-  }
-  body.in-match:not(.landscape-lobby-open) .stage-panel {
-    padding: 5px 8px;
-    gap: 4px;
-  }
-  body.in-match:not(.landscape-lobby-open) .stage-meta {
-    font-size: 0.7rem;
-    line-height: 1.15;
-  }
-  body.in-match:not(.landscape-lobby-open) .controls-hint {
-    display: none;
-  }
-  body.in-match:not(.landscape-lobby-open) .stage-play-area {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) auto;
-    align-items: center;
-    justify-items: center;
-    gap: 4px 8px;
-    height: calc(100dvh - 82px);
-    max-height: calc(100vh - 82px);
-  }
-  body.in-match.has-top-banner:not(.landscape-lobby-open) .stage-play-area {
-    height: calc(100dvh - 118px);
-    max-height: calc(100vh - 118px);
-  }
-  body.in-match.touch-active:not(.landscape-lobby-open) .stage-play-area {
-    grid-template-columns: 108px minmax(0, 1fr) 100px;
-  }
-  body.in-match:not(.landscape-lobby-open) .stage-play-area .canvas-wrap {
-    grid-column: 1;
-    grid-row: 1;
-    height: 100%;
-    width: auto;
-    max-width: 100%;
-    max-height: 100%;
-    aspect-ratio: 1080 / 640;
-  }
-  body.in-match.touch-active:not(.landscape-lobby-open) .stage-play-area .canvas-wrap {
-    grid-column: 2;
-  }
-  body.in-match:not(.landscape-lobby-open) #harborCanvas {
-    width: 100%;
-    height: 100%;
-  }
-  body.in-match.touch-active:not(.landscape-lobby-open) .touch-dock {
-    display: contents;
-  }
-  body.in-match.touch-active:not(.landscape-lobby-open) .touch-stick {
-    grid-column: 1;
-    grid-row: 1;
-    width: 100px;
-    height: 100px;
-  }
-  body.in-match.touch-active:not(.landscape-lobby-open) .touch-actions {
-    grid-column: 3;
-    grid-row: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  body.in-match.touch-active:not(.landscape-lobby-open) .touch-pulse-btn {
-    min-width: 92px;
-    min-height: 76px;
-    font-size: 0.82rem;
-  }
-  body.in-match:not(.landscape-lobby-open) .stage-rule-cue {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    width: 100%;
-    padding: 2px 8px;
-    font-size: 0.7rem;
-    line-height: 1.2;
-  }
+/* Progressive narrow-landscape topbar priority: keep scoreboard, mute, touch, and lobby toggle always unclipped */
+body.compact-landscape.landscape-tight-bar #connPill,
+body.compact-landscape.landscape-tight-bar #roomPill { display: none; }
+body.compact-landscape.narrow-landscape .brand,
+body.compact-landscape.narrow-landscape #ghostBtn { display: none; }
+body.compact-landscape.xs-landscape #rttPill { display: none; }
+
+body.compact-landscape.landscape-lobby-open .control-panel {
+  max-height: calc(100vh - 56px);
+  overflow-y: auto;
+}
+
+body.compact-landscape.in-match:not(.landscape-lobby-open) .workspace-grid {
+  grid-template-columns: 1fr;
+  gap: 0;
+}
+body.compact-landscape.in-match:not(.landscape-lobby-open) .control-panel {
+  display: none;
+}
+body.compact-landscape.in-match:not(.landscape-lobby-open) .stage-panel {
+  padding: 5px 8px;
+  gap: 4px;
+}
+body.compact-landscape.in-match:not(.landscape-lobby-open) .stage-meta {
+  font-size: 0.7rem;
+  line-height: 1.15;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+body.compact-landscape.in-match:not(.landscape-lobby-open) .stage-meta > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+body.compact-landscape.in-match:not(.landscape-lobby-open) .controls-hint {
+  display: none;
+}
+body.compact-landscape.in-match:not(.landscape-lobby-open) .stage-play-area {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  align-items: center;
+  justify-items: center;
+  gap: 4px 8px;
+  height: calc(100dvh - 82px);
+  max-height: calc(100vh - 82px);
+}
+body.compact-landscape.in-match.has-top-banner:not(.landscape-lobby-open) .stage-play-area {
+  height: calc(100dvh - 118px);
+  max-height: calc(100vh - 118px);
+}
+body.compact-landscape.in-match.touch-active:not(.landscape-lobby-open) .stage-play-area {
+  grid-template-columns: 108px minmax(0, 1fr) 100px;
+}
+body.compact-landscape.xs-landscape.in-match.touch-active:not(.landscape-lobby-open) .stage-play-area {
+  grid-template-columns: 90px minmax(0, 1fr) 82px;
+  gap: 4px 6px;
+}
+body.compact-landscape.in-match:not(.landscape-lobby-open) .stage-play-area .canvas-wrap {
+  grid-column: 1;
+  grid-row: 1;
+  max-width: 100%;
+  max-height: 100%;
+  aspect-ratio: 1080 / 640;
+}
+body.compact-landscape.in-match.touch-active:not(.landscape-lobby-open) .stage-play-area .canvas-wrap {
+  grid-column: 2;
+}
+body.compact-landscape.in-match:not(.landscape-lobby-open) #harborCanvas {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: 1080 / 640;
+}
+body.compact-landscape.in-match.touch-active:not(.landscape-lobby-open) .touch-dock {
+  display: contents;
+}
+body.compact-landscape.in-match.touch-active:not(.landscape-lobby-open) .touch-stick {
+  grid-column: 1;
+  grid-row: 1;
+  width: 100px;
+  height: 100px;
+}
+body.compact-landscape.xs-landscape.in-match.touch-active:not(.landscape-lobby-open) .touch-stick {
+  width: 84px;
+  height: 84px;
+}
+body.compact-landscape.xs-landscape.in-match.touch-active:not(.landscape-lobby-open) .stick-ring {
+  inset: 11px;
+}
+body.compact-landscape.xs-landscape.in-match.touch-active:not(.landscape-lobby-open) .stick-puck {
+  width: 34px;
+  height: 34px;
+}
+body.compact-landscape.in-match.touch-active:not(.landscape-lobby-open) .touch-actions {
+  grid-column: 3;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+body.compact-landscape.in-match.touch-active:not(.landscape-lobby-open) .touch-pulse-btn {
+  min-width: 92px;
+  min-height: 76px;
+  font-size: 0.82rem;
+}
+body.compact-landscape.xs-landscape.in-match.touch-active:not(.landscape-lobby-open) .touch-pulse-btn {
+  min-width: 76px;
+  min-height: 66px;
+  font-size: 0.76rem;
+  padding: 4px 6px;
+}
+body.compact-landscape.in-match:not(.landscape-lobby-open) .stage-rule-cue {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  width: 100%;
+  padding: 2px 8px;
+  font-size: 0.7rem;
+  line-height: 1.2;
 }

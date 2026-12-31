@@ -12,10 +12,12 @@
  *  E2E-07: Authentic live socket drop -> real reconnect banner + synced pills -> 15s session_token auto-reconnect
  *  E2E-08: Direct room-switch stage cleanup (in-match -> create waiting room clears tick/score/timer cleanly)
  *  E2E-09-portrait: Mobile portrait 390x844 & 360x800 (lobby above-the-fold, CSS overlay labels >= 12px & non-overlapping,
- *                   real touch-stick drag movement, real pulse tap cooldown, rule cue & touch dock inside viewport, 0 overflow)
+ *                   real CDP two-finger touch drag + pulse tap, rule cue & touch dock inside viewport, 1080:640 aspect, 0 overflow)
  *  E2E-09-landscape: Mobile landscape 844x390 (auto-collapsed lobby + toggle button, canvas + flanking left stick & right pulse
- *                    + rule cue all strictly within 844x390 first screen with scrollY=0, real touch drag & pulse)
- *  E2E-09-tablet: Touch tablet 1024x768 (auto-visible touch controls on >=981px touch device, viewport fit & manual toggle button)
+ *                    + rule cue all strictly within 844x390 first screen with scrollY=0, real CDP two-finger touch & pulse)
+ *  E2E-09-landscape-matrix: Cross-breakpoint landscape visibility, exact 1080:640 aspect & topbar-bounds regression across
+ *                    960x520, 960x521 (no 520->521 jump), 960x540, 900x600, 1024x600, 640x360, 600x360 & 568x320
+ *  E2E-09-tablet: Touch tablet 1024x768 (auto-visible touch controls on >=981px touch device, real CDP multi-touch, single-row topbar, viewport fit & manual toggle)
  *  E2E-10: Match-end settlement recovery across reload, cross-finish reconnect, late spectate (no rematch button) & zero duplicate victory SFX + full rematch sync
  *  E2E-11: 4 independent browser contexts in one room (0 bots, 4 distinct human players: 3 keyboard + 1 touch moving authoritatively)
  *
@@ -107,11 +109,155 @@ async function dragTouchStick(page, dx = 36, dy = 0, holdMs = 380) {
   if (!box) throw new Error('#touchStick has no bounding box');
   const cx = box.x + box.width / 2;
   const cy = box.y + box.height / 2;
-  await page.mouse.move(cx, cy);
-  await page.mouse.down();
-  await page.mouse.move(cx + dx, cy + dy, { steps: 6 });
-  await page.waitForTimeout(holdMs);
-  await page.mouse.up();
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: cx, y: cy, id: 0 }],
+    });
+    const steps = 6;
+    for (let i = 1; i <= steps; i += 1) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: cx + (dx * i) / steps, y: cy + (dy * i) / steps, id: 0 }],
+      });
+      await page.waitForTimeout(18);
+    }
+    await page.waitForTimeout(holdMs);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } finally {
+    await cdp.detach().catch(() => {});
+  }
+}
+
+async function multiTouchStickAndPulse(page, dx = 34, dy = -10, holdMs = 340) {
+  await page.evaluate(() => {
+    window.__TOUCH_LOG__ = [];
+    const stick = document.getElementById('touchStick');
+    const pulse = document.getElementById('touchPulseBtn');
+    const logEv = (label) => (e) => window.__TOUCH_LOG__.push(`${e.pointerType}:${label}`);
+    if (stick) stick.addEventListener('pointerdown', logEv('touchStick'), { once: true });
+    if (pulse) pulse.addEventListener('pointerdown', logEv('touchPulseBtn'), { once: true });
+  });
+
+  const stickBox = await page.locator('#touchStick').boundingBox();
+  const pulseBox = await page.locator('#touchPulseBtn').boundingBox();
+  if (!stickBox || !pulseBox) throw new Error('Touch controls missing bounding box');
+  const cx = stickBox.x + stickBox.width / 2;
+  const cy = stickBox.y + stickBox.height / 2;
+  const tx = cx + dx;
+  const ty = cy + dy;
+  const px = pulseBox.x + pulseBox.width / 2;
+  const py = pulseBox.y + pulseBox.height / 2;
+
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    // Finger 0 starts and drags on stick
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: cx, y: cy, id: 0 }],
+    });
+    const steps = 5;
+    for (let i = 1; i <= steps; i += 1) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: cx + (dx * i) / steps, y: cy + (dy * i) / steps, id: 0 }],
+      });
+      await page.waitForTimeout(16);
+    }
+    // Simultaneous Finger 1 taps pulse while Finger 0 holds stick
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [
+        { x: tx, y: ty, id: 0 },
+        { x: px, y: py, id: 1 },
+      ],
+    });
+    await page.waitForTimeout(55);
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [{ x: tx, y: ty, id: 0 }],
+    });
+    await page.waitForTimeout(holdMs);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } finally {
+    await cdp.detach().catch(() => {});
+  }
+  await page.waitForTimeout(130);
+  return page.evaluate(() => window.__TOUCH_LOG__ || []);
+}
+
+async function auditViewportGeometry(page) {
+  return page.evaluate(() => {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const rectOf = (el) => {
+      if (!el) return null;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden') return null;
+      const r = el.getBoundingClientRect();
+      return {
+        x: Math.round(r.left),
+        y: Math.round(r.top),
+        w: Math.round(r.width),
+        h: Math.round(r.height),
+        r: Math.round(r.right),
+        b: Math.round(r.bottom),
+      };
+    };
+    const inside = (o) => Boolean(o && o.w > 0 && o.h > 0 && o.x >= -1 && o.y >= -1 && o.r <= vw + 1 && o.b <= vh + 1);
+    const canvas = rectOf(document.getElementById('harborCanvas'));
+    const stick = rectOf(document.getElementById('touchStick'));
+    const pulse = rectOf(document.getElementById('touchPulseBtn'));
+    const rule = rectOf(document.getElementById('ruleCue'));
+    const topbar = rectOf(document.querySelector('.topbar'));
+    const brand = rectOf(document.querySelector('.topbar .brand'));
+    const score = rectOf(document.querySelector('.topbar .scoreboard'));
+    const lobbyBtn = rectOf(document.getElementById('lobbyToggleBtn'));
+    const touchBtn = rectOf(document.getElementById('touchToggleBtn'));
+    const muteBtn = rectOf(document.getElementById('muteBtn'));
+
+    const visibleTopbarItems = [
+      document.querySelector('.topbar .brand'),
+      document.querySelector('.topbar .scoreboard'),
+      ...document.querySelectorAll('.topbar .status-pills > *'),
+    ]
+      .map((el) => ({ id: el?.id || el?.className || 'item', box: rectOf(el) }))
+      .filter((item) => item.box && item.box.w > 0 && item.box.h > 0);
+
+    const clippedTopbarItems = visibleTopbarItems
+      .filter((item) => item.box.x < -1 || item.box.r > vw + 1 || item.box.y < -1 || item.box.b > vh + 1)
+      .map((item) => item.id);
+
+    const brandScoreOverlap =
+      Boolean(brand && score) &&
+      Math.min(brand.r, score.r) - Math.max(brand.x, score.x) > 1 &&
+      Math.min(brand.b, score.b) - Math.max(brand.y, score.y) > 1;
+
+    const cssAspect = canvas && canvas.h > 0 ? Math.round((canvas.w / canvas.h) * 100) / 100 : 0;
+    return {
+      vw,
+      vh,
+      scrollY: Math.round(window.scrollY),
+      overflowX: document.documentElement.scrollWidth - vw,
+      lobbyCollapsed: getComputedStyle(document.querySelector('.control-panel')).display === 'none',
+      canvas,
+      cssAspect,
+      aspectOk: cssAspect >= 1.64 && cssAspect <= 1.74,
+      stick,
+      pulse,
+      rule,
+      topbar,
+      lobbyBtn,
+      touchBtn,
+      muteBtn,
+      allControlsInView: inside(canvas) && inside(stick) && inside(pulse) && inside(rule),
+      flankingClean: Boolean(stick && pulse && canvas && stick.r <= canvas.x + 2 && pulse.x >= canvas.r - 2),
+      topbarButtonsInView: inside(score) && inside(muteBtn) && inside(touchBtn) && (!lobbyBtn || inside(lobbyBtn)),
+      clippedTopbarItems,
+      brandScoreOverlap,
+    };
+  });
 }
 
 async function inspectOverlayLabels(page) {
@@ -496,18 +642,19 @@ async function run() {
       const labelAudit = await inspectOverlayLabels(pageMob);
       if (vp.snap) await snapPng(pageMob, '06_mobile_390x844.png');
 
-      // Real touch-stick drag + pulse tap
-      await dragTouchStick(pageMob, 36, -12, 360);
-      await pageMob.click('#touchPulseBtn');
-      await pageMob.waitForTimeout(140);
+      // Real simultaneous two-finger touch-stick drag + pulse tap (pointerType="touch")
+      const touchEvents = await multiTouchStickAndPulse(pageMob, 36, -12, 340);
       const mobAfter = await pageMob.evaluate(() => ({
         authPos: window.__STARHARBOR_STATE__.authPos,
         tickInfo: document.getElementById('tickInfo').textContent,
       }));
+      const mobGeom = await auditViewportGeometry(pageMob);
       const touchDist = Math.round(
         Math.hypot(mobAfter.authPos.x - mobBefore.authPos.x, mobAfter.authPos.y - mobBefore.authPos.y) * 10
       ) / 10;
       const pulseCooldownActive = mobAfter.tickInfo.includes('冷却');
+      const realTouchVerified =
+        touchEvents.includes('touch:touchStick') && touchEvents.includes('touch:touchPulseBtn');
 
       record(
         `E2E-09-portrait-${vp.width}x${vp.height}`,
@@ -521,6 +668,8 @@ async function run() {
           mobBefore.pulseInView &&
           mobBefore.ruleCueInView &&
           !mobBefore.pillsClipped &&
+          mobGeom.aspectOk &&
+          mobGeom.clippedTopbarItems.length === 0 &&
           labelAudit.shipCount === 4 &&
           labelAudit.berthCount === 2 &&
           labelAudit.minFontPx >= 12 &&
@@ -529,13 +678,14 @@ async function run() {
           labelAudit.shipOverlapPairs === 0 &&
           labelAudit.berthShipOverlapPairs === 0 &&
           touchDist > 15 &&
-          pulseCooldownActive,
-        `overflow=${mobBefore.overflowX} inView=all pillsClipped=${mobBefore.pillsClipped} minLabelPx=${labelAudit.minFontPx} berthH=${labelAudit.minBerthHeightPx} overlaps=${labelAudit.shipOverlapPairs}/${labelAudit.berthShipOverlapPairs} touchDist=${touchDist} pulseCd=${pulseCooldownActive}`
+          pulseCooldownActive &&
+          realTouchVerified,
+        `overflow=${mobBefore.overflowX} aspect=${mobGeom.cssAspect} inView=all pillsClipped=${mobBefore.pillsClipped} minLabelPx=${labelAudit.minFontPx} berthH=${labelAudit.minBerthHeightPx} overlaps=${labelAudit.shipOverlapPairs}/${labelAudit.berthShipOverlapPairs} touchDist=${touchDist} pulseCd=${pulseCooldownActive} touchEv=${JSON.stringify(touchEvents)}`
       );
       await ctxMob.close();
     }
 
-    // --- E2E-09-landscape: Mobile Landscape 844x390 (Flanking Stick & Pulse, Zero Scroll, Real Touch Input) ---
+    // --- E2E-09-landscape: Mobile Landscape 844x390 (Flanking Stick & Pulse, Zero Scroll, Real Multi-Touch) ---
     {
       const ctxLand = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true });
       const pageLand = await ctxLand.newPage();
@@ -550,50 +700,23 @@ async function run() {
       );
       await pageLand.waitForTimeout(140);
 
-      const landMetrics = await pageLand.evaluate(() => {
-        const vw = window.innerWidth;
-        const vh = window.innerHeight;
-        const rect = (id) => {
-          const r = document.getElementById(id).getBoundingClientRect();
-          return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), r: Math.round(r.right), b: Math.round(r.bottom) };
-        };
-        const canvas = rect('harborCanvas');
-        const stick = rect('touchStick');
-        const pulse = rect('touchPulseBtn');
-        const rule = rect('ruleCue');
-        const lobbyStyle = getComputedStyle(document.querySelector('.control-panel'));
-        const inside = (o) => o.w > 0 && o.h > 0 && o.x >= -1 && o.y >= -1 && o.r <= vw + 1 && o.b <= vh + 1;
-        return {
-          vw,
-          vh,
-          scrollY: window.scrollY,
-          overflowX: document.documentElement.scrollWidth - vw,
-          lobbyCollapsed: lobbyStyle.display === 'none',
-          lobbyBtnVisible: !document.getElementById('lobbyToggleBtn').classList.contains('hidden'),
-          canvas,
-          stick,
-          pulse,
-          rule,
-          allInFirstScreen: inside(canvas) && inside(stick) && inside(pulse) && inside(rule),
-          flankingClean: stick.r <= canvas.x + 2 && pulse.x >= canvas.r - 2,
-          authPos: window.__STARHARBOR_STATE__.authPos,
-        };
-      });
+      const landGeom = await auditViewportGeometry(pageLand);
+      const landBeforePos = await pageLand.evaluate(() => window.__STARHARBOR_STATE__.authPos);
       const landLabels = await inspectOverlayLabels(pageLand);
       await snapPng(pageLand, '09_mobile_landscape_844x390.png');
 
-      // Real touch stick drag & pulse tap in landscape
-      await dragTouchStick(pageLand, 34, 14, 360);
-      await pageLand.click('#touchPulseBtn');
-      await pageLand.waitForTimeout(140);
+      // Real simultaneous two-finger touch drag & pulse tap in landscape
+      const landTouchEvents = await multiTouchStickAndPulse(pageLand, 34, 14, 340);
       const landAfter = await pageLand.evaluate(() => ({
         authPos: window.__STARHARBOR_STATE__.authPos,
         tickInfo: document.getElementById('tickInfo').textContent,
       }));
       const landMove = Math.round(
-        Math.hypot(landAfter.authPos.x - landMetrics.authPos.x, landAfter.authPos.y - landMetrics.authPos.y) * 10
+        Math.hypot(landAfter.authPos.x - landBeforePos.x, landAfter.authPos.y - landBeforePos.y) * 10
       ) / 10;
       const landPulseCd = landAfter.tickInfo.includes('冷却');
+      const landRealTouch =
+        landTouchEvents.includes('touch:touchStick') && landTouchEvents.includes('touch:touchPulseBtn');
 
       // Test lobby toggle button open & close in landscape
       await pageLand.click('#lobbyToggleBtn');
@@ -607,25 +730,123 @@ async function run() {
 
       record(
         'E2E-09-landscape-844x390',
-        landMetrics.scrollY === 0 &&
-          landMetrics.overflowX <= 0 &&
-          landMetrics.lobbyCollapsed &&
-          landMetrics.lobbyBtnVisible &&
-          landMetrics.allInFirstScreen &&
-          landMetrics.flankingClean &&
+        landGeom.scrollY === 0 &&
+          landGeom.overflowX <= 0 &&
+          landGeom.lobbyCollapsed &&
+          Boolean(landGeom.lobbyBtn) &&
+          landGeom.allControlsInView &&
+          landGeom.flankingClean &&
+          landGeom.aspectOk &&
+          landGeom.topbarButtonsInView &&
+          landGeom.clippedTopbarItems.length === 0 &&
+          !landGeom.brandScoreOverlap &&
           landLabels.minFontPx >= 12 &&
           landLabels.minBerthHeightPx >= 48 &&
           landLabels.berthShipOverlapPairs === 0 &&
           landMove > 15 &&
           landPulseCd &&
+          landRealTouch &&
           lobbyOpened &&
           lobbyReClosed,
-        `scrollY=${landMetrics.scrollY} canvas=${JSON.stringify(landMetrics.canvas)} stick=${JSON.stringify(landMetrics.stick)} pulse=${JSON.stringify(landMetrics.pulse)} minLabelPx=${landLabels.minFontPx} move=${landMove} pulseCd=${landPulseCd} lobbyToggle=${lobbyOpened}/${lobbyReClosed}`
+        `scrollY=${landGeom.scrollY} aspect=${landGeom.cssAspect} canvas=${JSON.stringify(landGeom.canvas)} stick=${JSON.stringify(landGeom.stick)} pulse=${JSON.stringify(landGeom.pulse)} minLabelPx=${landLabels.minFontPx} move=${landMove} pulseCd=${landPulseCd} touchEv=${JSON.stringify(landTouchEvents)} lobbyToggle=${lobbyOpened}/${lobbyReClosed}`
       );
       await ctxLand.close();
     }
 
-    // --- E2E-09-tablet: Touch Tablet 1024x768 (Auto-Visible Touch Controls + Manual Toggle) ---
+    // --- E2E-09-landscape-matrix: Dynamic Height Continuity (960x520..521..540, 900x600, 1024x600) & Narrow Landscape Topbar + 1080:640 Aspect (640x360, 600x360, 568x320) ---
+    {
+      const ctxMat = await browser.newContext({ viewport: { width: 960, height: 520 }, hasTouch: true });
+      const pageMat = await ctxMat.newPage();
+      attachWatchers(pageMat, 'landscape_matrix');
+      await pageMat.goto(baseUrl, { waitUntil: 'networkidle' });
+      await pageMat.waitForFunction(() => window.__STARHARBOR_STATE__?.connected === true, { timeout: 6000 });
+      await pageMat.fill('#pilotName', 'MatrixPilot');
+      await pageMat.click('#quickBotBtn');
+      await pageMat.waitForFunction(
+        () => window.__STARHARBOR_STATE__?.status === 'playing' && window.__STARHARBOR_STATE__?.tick >= 8,
+        { timeout: 6000 }
+      );
+
+      const matrixSizes = [
+        { width: 960, height: 520 },
+        { width: 960, height: 521 },
+        { width: 960, height: 540, snap: '11_landscape_960x540.png', testTouch: true },
+        { width: 900, height: 600 },
+        { width: 1024, height: 600, testTouch: true },
+        { width: 640, height: 360 },
+        { width: 600, height: 360 },
+        { width: 568, height: 320, snap: '12_narrow_landscape_568x320.png', testTouch: true, testLobby: true },
+      ];
+      const matrixSummary = [];
+      let stickY520 = null;
+      let stickY521 = null;
+      let allMatrixPass = true;
+
+      for (const spec of matrixSizes) {
+        await pageMat.setViewportSize({ width: spec.width, height: spec.height });
+        await pageMat.waitForTimeout(140);
+        const g = await auditViewportGeometry(pageMat);
+        const labels = await inspectOverlayLabels(pageMat);
+        if (spec.width === 960 && spec.height === 520) stickY520 = g.stick?.y ?? null;
+        if (spec.width === 960 && spec.height === 521) stickY521 = g.stick?.y ?? null;
+        if (spec.snap) await snapPng(pageMat, spec.snap);
+
+        let touchOk = true;
+        let lobbyOk = true;
+        if (spec.testTouch) {
+          const beforeP = await pageMat.evaluate(() => window.__STARHARBOR_STATE__.authPos);
+          const evs = await multiTouchStickAndPulse(pageMat, 28, -8, 280);
+          const afterP = await pageMat.evaluate(() => window.__STARHARBOR_STATE__.authPos);
+          const moved = Math.hypot(afterP.x - beforeP.x, afterP.y - beforeP.y);
+          touchOk = moved > 10 && evs.includes('touch:touchStick') && evs.includes('touch:touchPulseBtn');
+        }
+        if (spec.testLobby) {
+          await pageMat.click('#lobbyToggleBtn');
+          const opened = await pageMat.evaluate(
+            () => getComputedStyle(document.querySelector('.control-panel')).display !== 'none'
+          );
+          await pageMat.click('#lobbyToggleBtn');
+          const closed = await pageMat.evaluate(
+            () => getComputedStyle(document.querySelector('.control-panel')).display === 'none'
+          );
+          lobbyOk = opened && closed;
+        }
+
+        const rowPass =
+          g.scrollY === 0 &&
+          g.overflowX <= 0 &&
+          g.lobbyCollapsed &&
+          Boolean(g.lobbyBtn) &&
+          g.allControlsInView &&
+          g.flankingClean &&
+          g.aspectOk &&
+          g.topbarButtonsInView &&
+          g.clippedTopbarItems.length === 0 &&
+          !g.brandScoreOverlap &&
+          labels.minFontPx >= 12 &&
+          touchOk &&
+          lobbyOk;
+        if (!rowPass) allMatrixPass = false;
+        matrixSummary.push({
+          size: `${spec.width}x${spec.height}`,
+          aspect: g.cssAspect,
+          stickY: g.stick?.y,
+          lobbyR: g.lobbyBtn?.r,
+          clipped: g.clippedTopbarItems.length,
+          pass: rowPass,
+        });
+      }
+
+      const cliffDeltaPx = stickY520 !== null && stickY521 !== null ? Math.abs(stickY521 - stickY520) : 999;
+      record(
+        'E2E-09-landscape-matrix',
+        allMatrixPass && cliffDeltaPx <= 12,
+        `cliff520to521DeltaPx=${cliffDeltaPx} cases=${JSON.stringify(matrixSummary)}`
+      );
+      await ctxMat.close();
+    }
+
+    // --- E2E-09-tablet: Touch Tablet 1024x768 (Auto-Visible Touch Controls + Real Multi-Touch + Single-Row Topbar + Manual Toggle) ---
     {
       const ctxTab = await browser.newContext({ viewport: { width: 1024, height: 768 }, hasTouch: true });
       const pageTab = await ctxTab.newPage();
@@ -640,24 +861,26 @@ async function run() {
       );
       await pageTab.waitForTimeout(120);
 
-      const tabMetrics = await pageTab.evaluate(() => {
-        const vw = window.innerWidth;
-        const vh = window.innerHeight;
-        const inView = (id) => {
-          const r = document.getElementById(id).getBoundingClientRect();
-          return r.width > 0 && r.height > 0 && r.left >= -1 && r.top >= -1 && r.right <= vw + 1 && r.bottom <= vh + 1;
-        };
-        return {
-          overflowX: document.documentElement.scrollWidth - vw,
-          touchVisible: window.__STARHARBOR_STATE__.touchDockVisible,
-          canvasInView: inView('harborCanvas'),
-          stickInView: inView('touchStick'),
-          pulseInView: inView('touchPulseBtn'),
-          rosterBottom: Math.round(document.getElementById('rosterBox').getBoundingClientRect().bottom),
-          panelOverflow: document.querySelector('.control-panel').getBoundingClientRect().bottom > vh + 1,
-        };
-      });
+      const tabGeom = await auditViewportGeometry(pageTab);
+      const tabMetrics = await pageTab.evaluate(() => ({
+        touchVisible: window.__STARHARBOR_STATE__.touchDockVisible,
+        rosterBottom: Math.round(document.getElementById('rosterBox').getBoundingClientRect().bottom),
+        panelOverflow: document.querySelector('.control-panel').getBoundingClientRect().bottom > window.innerHeight + 1,
+        authPos: window.__STARHARBOR_STATE__.authPos,
+      }));
       await snapPng(pageTab, '10_tablet_touch_1024x768.png');
+
+      // Real multi-touch verification on tablet
+      const tabTouchEvents = await multiTouchStickAndPulse(pageTab, 34, -10, 320);
+      const tabAfter = await pageTab.evaluate(() => ({
+        authPos: window.__STARHARBOR_STATE__.authPos,
+        tickInfo: document.getElementById('tickInfo').textContent,
+      }));
+      const tabMove = Math.round(
+        Math.hypot(tabAfter.authPos.x - tabMetrics.authPos.x, tabAfter.authPos.y - tabMetrics.authPos.y) * 10
+      ) / 10;
+      const tabRealTouch =
+        tabTouchEvents.includes('touch:touchStick') && tabTouchEvents.includes('touch:touchPulseBtn');
 
       // Manual toggle off -> on
       await pageTab.click('#touchToggleBtn');
@@ -667,16 +890,20 @@ async function run() {
 
       record(
         'E2E-09-tablet-1024x768',
-        tabMetrics.overflowX <= 0 &&
+        tabGeom.overflowX <= 0 &&
           tabMetrics.touchVisible &&
-          tabMetrics.canvasInView &&
-          tabMetrics.stickInView &&
-          tabMetrics.pulseInView &&
+          tabGeom.allControlsInView &&
+          tabGeom.aspectOk &&
+          tabGeom.clippedTopbarItems.length === 0 &&
+          !tabGeom.brandScoreOverlap &&
+          (tabGeom.topbar?.h ?? 999) <= 64 &&
           tabMetrics.rosterBottom <= 768 &&
           !tabMetrics.panelOverflow &&
+          tabMove > 15 &&
+          tabRealTouch &&
           hiddenAfterToggle &&
           visibleAgain,
-        `overflow=${tabMetrics.overflowX} autoTouch=${tabMetrics.touchVisible} rosterBottom=${tabMetrics.rosterBottom} inView=all manualToggle=${hiddenAfterToggle}/${visibleAgain}`
+        `overflow=${tabGeom.overflowX} topbarH=${tabGeom.topbar?.h} aspect=${tabGeom.cssAspect} autoTouch=${tabMetrics.touchVisible} rosterBottom=${tabMetrics.rosterBottom} move=${tabMove} touchEv=${JSON.stringify(tabTouchEvents)} manualToggle=${hiddenAfterToggle}/${visibleAgain}`
       );
       await ctxTab.close();
     }

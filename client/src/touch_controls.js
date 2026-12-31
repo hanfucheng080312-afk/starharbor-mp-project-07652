@@ -12,6 +12,7 @@ export class TouchControls {
     this.ax = 0;
     this.ay = 0;
     this.activePointerId = null;
+    this._lastPulseDownAt = 0;
 
     if (this.stickEl) {
       this.stickEl.addEventListener('pointerdown', (e) => this._onDown(e));
@@ -23,10 +24,12 @@ export class TouchControls {
     if (this.pulseBtnEl) {
       this.pulseBtnEl.addEventListener('pointerdown', (e) => {
         e.preventDefault();
+        this._lastPulseDownAt = performance.now();
         if (typeof this.onPulse === 'function') this.onPulse();
       });
       this.pulseBtnEl.addEventListener('click', (e) => {
         e.preventDefault();
+        if (performance.now() - this._lastPulseDownAt < 320) return;
         if (typeof this.onPulse === 'function') this.onPulse();
       });
     }

@@ -12,8 +12,10 @@ import { StarHarborSfx } from '/src/sfx.js';
 import { TouchControls } from '/src/touch_controls.js';
 
 const STORAGE_KEY = 'starharbor_session_v1';
+const ARENA_ASPECT = 1080 / 640;
 
 const els = {
+  topbar: document.querySelector('.topbar'),
   connPill: document.getElementById('connPill'),
   roomPill: document.getElementById('roomPill'),
   rttPill: document.getElementById('rttPill'),
@@ -44,8 +46,11 @@ const els = {
   rosterBox: document.getElementById('rosterBox'),
   harborTitle: document.getElementById('harborTitle'),
   tickInfo: document.getElementById('tickInfo'),
+  stagePlayArea: document.querySelector('.stage-play-area'),
+  canvasWrap: document.querySelector('.canvas-wrap'),
   canvas: document.getElementById('harborCanvas'),
   arenaLabelLayer: document.getElementById('arenaLabelLayer'),
+  ruleCue: document.getElementById('ruleCue'),
   matchBanner: document.getElementById('matchBanner'),
   bannerTitle: document.getElementById('bannerTitle'),
   bannerDetail: document.getElementById('bannerDetail'),
@@ -124,6 +129,7 @@ function updateTopBannerBodyClass() {
   const hasBanner =
     !els.reconnectBar.classList.contains('hidden') || !els.spectatorBar.classList.contains('hidden');
   document.body.classList.toggle('has-top-banner', hasBanner);
+  if (typeof syncFlankingArenaSize === 'function') syncFlankingArenaSize();
 }
 
 function setReconnectBanner(visible, text = '') {
@@ -162,8 +168,42 @@ function detectTouchDevice() {
   return Boolean(coarse || maxTouch);
 }
 
+function computeResponsiveMode() {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const isLandscape = vw > vh;
+  if (!isLandscape) {
+    return { flanking: false, tightBar: false, narrowTopbar: false, xsLandscape: false };
+  }
+  const touchEnabled = isTouchEnabled();
+  const hasTopBanner =
+    !els.reconnectBar?.classList.contains('hidden') || !els.spectatorBar?.classList.contains('hidden');
+
+  // Deterministic stacked-height budget (topbar + banners + stage chrome + 1080:640 canvas + touch/hint)
+  // Independent of current rendered topbar height so resize never oscillates at a threshold.
+  const twoCol = vw >= 981;
+  const sidebarW = vw <= 1180 ? 312 : 334;
+  const shellPadX = twoCol ? (vw <= 1180 ? 22 : 28) : 18;
+  const shellW = Math.min(vw, 1460) - shellPadX;
+  const stagePanelInnerW = Math.max(240, (twoCol ? shellW - sidebarW - (vw <= 1180 ? 10 : 12) : shellW) - 24);
+  const stackedCanvasH = stagePanelInnerW / ARENA_ASPECT;
+  const stackedTopbarH = vw > 1180 ? 62 : vw >= 981 ? 56 : 74;
+  const bannerH = hasTopBanner ? 44 : 0;
+  const stageChromeH = 92;
+  const bottomBarH = touchEnabled ? 132 : 28;
+  const stackedNeededH = stackedTopbarH + bannerH + stageChromeH + stackedCanvasH + bottomBarH;
+
+  const flanking = vh <= 540 || stackedNeededH > vh - 4;
+  return {
+    flanking,
+    tightBar: flanking && vw <= 820,
+    narrowTopbar: flanking && vw <= 720,
+    xsLandscape: flanking && vw <= 640,
+  };
+}
+
 function isCompactLandscapeViewport() {
-  return window.innerHeight <= 520 && window.innerWidth > window.innerHeight;
+  return computeResponsiveMode().flanking;
 }
 
 function isTouchEnabled() {
@@ -172,16 +212,62 @@ function isTouchEnabled() {
   return detectTouchDevice() || window.innerWidth <= 980;
 }
 
+let arenaResizeRaf = 0;
+
+function syncFlankingArenaSize() {
+  if (!els.stagePlayArea || !els.canvasWrap) return;
+  const mode = computeResponsiveMode();
+  const activeStage = state.room?.status === 'playing' || state.room?.status === 'finished';
+  const flankingStage = mode.flanking && activeStage && !state.landscapeLobbyOpen;
+
+  if (!flankingStage) {
+    els.stagePlayArea.style.height = '';
+    els.stagePlayArea.style.maxHeight = '';
+    els.canvasWrap.style.width = '';
+    els.canvasWrap.style.height = '';
+    return;
+  }
+
+  if (window.scrollY !== 0) window.scrollTo(0, 0);
+  // Reset canvas inline size first so shrinking viewports measure clean grid width
+  els.canvasWrap.style.width = '';
+  els.canvasWrap.style.height = '';
+
+  const playTop = Math.max(0, els.stagePlayArea.getBoundingClientRect().top);
+  const totalPlayH = Math.max(150, Math.floor(window.innerHeight - playTop - 12));
+  els.stagePlayArea.style.height = `${totalPlayH}px`;
+  els.stagePlayArea.style.maxHeight = `${totalPlayH}px`;
+
+  const ruleH = els.ruleCue ? Math.ceil(els.ruleCue.getBoundingClientRect().height) : 22;
+  const availCanvasH = Math.max(110, totalPlayH - ruleH - 6);
+  const playW = els.stagePlayArea.clientWidth || Math.max(240, window.innerWidth - 32);
+  const showTouch = document.body.classList.contains('touch-active');
+  const sideReserve = showTouch ? (mode.xsLandscape ? 90 + 82 + 12 : 108 + 100 + 16) : 0;
+  const availCanvasW = Math.max(160, playW - sideReserve);
+
+  const innerAvailW = Math.max(156, availCanvasW - 2);
+  const innerAvailH = Math.max(96, availCanvasH - 2);
+  const fitW = Math.floor(Math.min(innerAvailW, innerAvailH * ARENA_ASPECT));
+  const fitH = Math.floor(fitW / ARENA_ASPECT);
+  els.canvasWrap.style.width = `${fitW + 2}px`;
+  els.canvasWrap.style.height = `${fitH + 2}px`;
+}
+
 function updateTouchDockVisibility() {
-  const compactLandscape = isCompactLandscapeViewport();
+  const mode = computeResponsiveMode();
+  const compactLandscape = mode.flanking;
   const touchEnabled = isTouchEnabled();
   const activeStage = state.room?.status === 'playing' || state.room?.status === 'finished';
   const activePlayer = state.role === 'player' && state.room?.status === 'playing';
   const showTouch = touchEnabled && activePlayer;
 
   document.body.classList.toggle('compact-landscape', compactLandscape);
+  document.body.classList.toggle('landscape-tight-bar', mode.tightBar);
+  document.body.classList.toggle('narrow-landscape', mode.narrowTopbar);
+  document.body.classList.toggle('xs-landscape', mode.xsLandscape);
   document.body.classList.toggle('touch-active', showTouch);
   document.body.classList.toggle('landscape-lobby-open', compactLandscape && state.landscapeLobbyOpen);
+  document.body.classList.toggle('match-finished', state.room?.status === 'finished');
 
   els.touchDock.classList.toggle('hidden', !showTouch);
   if (els.touchToggleBtn) {
@@ -194,6 +280,13 @@ function updateTouchDockVisibility() {
     els.lobbyToggleBtn.textContent = state.landscapeLobbyOpen ? '回战场' : '大厅';
     els.lobbyToggleBtn.classList.toggle('toggle-on', state.landscapeLobbyOpen);
   }
+
+  syncFlankingArenaSize();
+  if (arenaResizeRaf) cancelAnimationFrame(arenaResizeRaf);
+  arenaResizeRaf = requestAnimationFrame(() => {
+    arenaResizeRaf = 0;
+    syncFlankingArenaSize();
+  });
 }
 
 function showFeedback(text, { spectateRoomCode = null } = {}) {
@@ -411,9 +504,10 @@ function renderRoster(room) {
       .filter(Boolean)
       .map((t) => `<span class="meta-chip">${t}</span>`)
       .join('');
+    const shortTeam = m.team === 'cyan' ? '蓝航' : '橙翼';
     card.innerHTML =
       `<strong>${m.name}</strong>` +
-      `<div class="room-meta"><span class="meta-chip">${TEAM_LABELS[m.team]}</span><span class="meta-chip">槽位 ${m.team_slot + 1}</span>${tagChips}</div>`;
+      `<div class="room-meta"><span class="meta-chip">${shortTeam}</span><span class="meta-chip">槽位 ${m.team_slot + 1}</span>${tagChips}</div>`;
     els.rosterBox.appendChild(card);
   }
 }
@@ -774,6 +868,8 @@ Object.defineProperty(window, '__STARHARBOR_STATE__', {
       touchEnabled: isTouchEnabled(),
       touchPref: state.touchPref,
       compactLandscape: isCompactLandscapeViewport(),
+      narrowLandscape: computeResponsiveMode().narrowTopbar,
+      xsLandscape: computeResponsiveMode().xsLandscape,
       landscapeLobbyOpen: state.landscapeLobbyOpen,
       feedbackText: els.roomFeedback.classList.contains('hidden') ? '' : els.roomFeedback.textContent,
       victoryPlayedCount: sfx.victoryPlayedCount,
