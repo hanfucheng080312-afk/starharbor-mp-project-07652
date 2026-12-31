@@ -1,6 +1,6 @@
 {
   "name": "starharbor-mp-project-07652",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "星港调度战 (StarHarbor Online) — Zero-dependency Node RFC 6455 WebSocket 4P authoritative multiplayer cargo-tug engineering benchmark package",

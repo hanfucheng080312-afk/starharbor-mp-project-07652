@@ -155,6 +155,9 @@ export class Rfc6455Connection extends EventEmitter {
   _handleClose(code, reason) {
     if (this.closed) return;
     this.closed = true;
+    if (!this.socket.destroyed) {
+      this.socket.destroy();
+    }
     this.emit('close', { code, reason });
   }
 
@@ -314,6 +317,7 @@ export class Rfc6455Server extends EventEmitter {
     }
     for (const conn of [...this.clients]) {
       conn.close(1001, 'server_shutdown');
+      if (!conn.socket.destroyed) conn.socket.destroy();
     }
     this.clients.clear();
   }

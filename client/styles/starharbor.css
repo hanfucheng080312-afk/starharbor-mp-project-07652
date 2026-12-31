@@ -86,6 +86,20 @@ body {
 .pill.warn { background: rgba(146, 64, 14, 0.68); border-color: #fbbf24; color: #fef3c7; }
 .pill.danger { background: rgba(153, 27, 27, 0.68); border-color: #f87171; color: #fee2e2; }
 
+.reconnect-bar, .spectator-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  font-size: 0.82rem;
+}
+.reconnect-bar { background: rgba(153, 27, 27, 0.36); border: 1px solid #f87171; color: #fee2e2; }
+.spectator-bar { background: rgba(88, 28, 135, 0.36); border: 1px solid var(--purple); color: #f3e8ff; }
+
 .workspace-grid {
   display: grid;
   grid-template-columns: 332px 1fr;

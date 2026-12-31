@@ -54,9 +54,10 @@ export function createStarHarborServer({
   host = '127.0.0.1',
   port = 8741,
   tickRate = 30,
+  reconnectGraceMs = 15000,
   heartbeatMs = 20000,
 } = {}) {
-  const lobby = new HarborLobby({ tickRate });
+  const lobby = new HarborLobby({ tickRate, reconnectGraceMs });
   const wsServer = new Rfc6455Server({ heartbeatMs });
   wsServer.on('connection', (conn) => lobby.attachConnection(conn));
 
@@ -101,6 +102,12 @@ export function createStarHarborServer({
     res.end(req.method === 'HEAD' ? '' : data);
   });
 
+  const openSockets = new Set();
+  httpServer.on('connection', (sock) => {
+    openSockets.add(sock);
+    sock.on('close', () => openSockets.delete(sock));
+  });
+
   httpServer.on('upgrade', (req, socket, head) => {
     const urlPath = (req.url || '/').split('?')[0];
     if (urlPath !== '/ws') {
@@ -129,14 +136,25 @@ export function createStarHarborServer({
       return new Promise((resolve) => {
         wsServer.closeAll();
         lobby.dispose();
+        for (const sock of openSockets) {
+          if (!sock.destroyed) sock.destroy();
+        }
+        openSockets.clear();
+        if (!httpServer.listening) {
+          resolve();
+          return;
+        }
         httpServer.close(() => resolve());
+        if (typeof httpServer.closeAllConnections === 'function') {
+          httpServer.closeAllConnections();
+        }
       });
     },
   };
 }
 
 function parseCliArgs(argv) {
-  const opts = { host: '127.0.0.1', port: 8741, tickRate: 30 };
+  const opts = { host: '127.0.0.1', port: 8741, tickRate: 30, reconnectGraceMs: 15000 };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if ((arg === '--port' || arg === '-p') && argv[i + 1] != null) {
@@ -145,6 +163,8 @@ function parseCliArgs(argv) {
       opts.host = argv[++i];
     } else if (arg === '--tick-rate' && argv[i + 1] != null) {
       opts.tickRate = Number(argv[++i]);
+    } else if (arg === '--reconnect-grace-ms' && argv[i + 1] != null) {
+      opts.reconnectGraceMs = Number(argv[++i]);
     }
   }
   return opts;

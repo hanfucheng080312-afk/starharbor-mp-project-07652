@@ -1,5 +1,5 @@
 /**
- * StarHarbor Online (星港调度战) — v0.2 Multi-Room 30Hz Authoritative Harbor Lobby Manager
+ * StarHarbor Online (星港调度战) — v0.4 Multi-Room Lobby with 15s Token Reconnect & 2v2 AI Bot Backfill
  */
 
 import crypto from 'node:crypto';
@@ -11,6 +11,7 @@ import {
   TEAMS,
   getHarbor,
 } from '../shared/constants.mjs';
+import { computeBotInput } from './bot_ai.mjs';
 import {
   addPlayerToSim,
   applyPlayerInput,
@@ -37,11 +38,18 @@ function sanitizeName(raw, fallback) {
   return clean || fallback;
 }
 
+const BOT_CALLSIGNS = ['NavBot-Alpha', 'NavBot-Beta', 'NavBot-Gamma', 'NavBot-Delta'];
+
 export class HarborLobby {
-  constructor({ tickRate = SIM_CONFIG.TICK_RATE } = {}) {
+  constructor({
+    tickRate = SIM_CONFIG.TICK_RATE,
+    reconnectGraceMs = SIM_CONFIG.DEFAULT_RECONNECT_GRACE_MS,
+  } = {}) {
     this.tickRate = Math.max(10, Number(tickRate) || SIM_CONFIG.TICK_RATE);
+    this.reconnectGraceMs = Math.max(200, Number(reconnectGraceMs) || SIM_CONFIG.DEFAULT_RECONNECT_GRACE_MS);
     this.rooms = new Map();
     this.clients = new Map();
+    this.sessionTokens = new Map(); // token -> { roomCode, playerId }
     this._roomListTimer = null;
   }
 
@@ -61,6 +69,7 @@ export class HarborLobby {
       protocol_version: PROTOCOL_VERSION,
       client_id: meta.clientId,
       harbors: HARBOR_IDS,
+      reconnect_grace_ms: this.reconnectGraceMs,
       server_time_ms: Date.now(),
     });
     conn.sendJson(this.buildRoomListPacket());
@@ -75,6 +84,7 @@ export class HarborLobby {
     return {
       protocol_version: PROTOCOL_VERSION,
       tick_rate: this.tickRate,
+      reconnect_grace_ms: this.reconnectGraceMs,
       connections: this.clients.size,
       rooms: this.rooms.size,
       players,
@@ -87,10 +97,22 @@ export class HarborLobby {
       this._roomListTimer = null;
     }
     for (const room of this.rooms.values()) {
-      this._stopTickLoop(room);
+      this._destroyRoomTimers(room);
     }
     this.rooms.clear();
     this.clients.clear();
+    this.sessionTokens.clear();
+  }
+
+  _destroyRoomTimers(room) {
+    this._stopTickLoop(room);
+    for (const m of room.members.values()) {
+      if (m.graceTimer) {
+        clearTimeout(m.graceTimer);
+        m.graceTimer = null;
+      }
+      if (m.sessionToken) this.sessionTokens.delete(m.sessionToken);
+    }
   }
 
   buildRoomListPacket() {
@@ -100,7 +122,9 @@ export class HarborLobby {
         room_code: room.code,
         harbor_id: room.harborId,
         status: room.sim.status,
+        fill_bots: room.fillBots,
         player_count: room.members.size,
+        human_count: [...room.members.values()].filter((m) => !m.isBot).length,
         max_players: SIM_CONFIG.MAX_PLAYERS_PER_ROOM,
         scores: { cyan: room.sim.scores.cyan, solar: room.sim.scores.solar },
       });
@@ -133,7 +157,7 @@ export class HarborLobby {
       ready: m.ready,
       connected: m.connected,
       is_host: m.playerId === room.hostId,
-      is_bot: false,
+      is_bot: m.isBot,
     }));
     return {
       type: MSG_TYPES.ROOM_STATE,
@@ -141,10 +165,13 @@ export class HarborLobby {
       harbor_id: room.harborId,
       status: room.sim.status,
       host_id: room.hostId,
+      fill_bots: room.fillBots,
       match_epoch: room.sim.matchEpoch,
       match_duration_s: room.sim.matchDurationS,
       time_left_s: Math.round((room.sim.ticksLeft / SIM_CONFIG.TICK_RATE) * 100) / 100,
       target_score: room.sim.targetScore,
+      winner: room.sim.winner,
+      end_reason: room.sim.endReason,
       scores: { cyan: room.sim.scores.cyan, solar: room.sim.scores.solar },
       members,
     };
@@ -152,7 +179,9 @@ export class HarborLobby {
 
   _broadcastRoom(room, packet) {
     for (const m of room.members.values()) {
-      if (m.meta && !m.meta.conn.closed) m.meta.conn.sendJson(packet);
+      if (!m.isBot && m.connected && m.meta && !m.meta.conn.closed) {
+        m.meta.conn.sendJson(packet);
+      }
     }
   }
 
@@ -160,14 +189,14 @@ export class HarborLobby {
     this._broadcastRoom(room, this._serializeRoom(room));
   }
 
-  _pickTeam(room, preferredTeam) {
-    const counts = { cyan: 0, solar: 0 };
-    for (const m of room.members.values()) counts[m.team] += 1;
-    if (preferredTeam === TEAMS.CYAN || preferredTeam === TEAMS.SOLAR) {
-      if (counts[preferredTeam] >= SIM_CONFIG.MAX_PLAYERS_PER_TEAM) return null;
-      return preferredTeam;
+  _countTeam(room, team, { includeBots = true } = {}) {
+    let n = 0;
+    for (const m of room.members.values()) {
+      if (m.team !== team) continue;
+      if (!includeBots && m.isBot) continue;
+      n += 1;
     }
-    return counts.cyan <= counts.solar ? TEAMS.CYAN : TEAMS.SOLAR;
+    return n;
   }
 
   _pickFreeTeamSlot(room, team) {
@@ -181,6 +210,68 @@ export class HarborLobby {
     return 0;
   }
 
+  _pickTeamForHuman(room, preferredTeam) {
+    const humanCyan = this._countTeam(room, TEAMS.CYAN, { includeBots: false });
+    const humanSolar = this._countTeam(room, TEAMS.SOLAR, { includeBots: false });
+    if (preferredTeam === TEAMS.CYAN || preferredTeam === TEAMS.SOLAR) {
+      if (this._countTeam(room, preferredTeam, { includeBots: false }) >= SIM_CONFIG.MAX_PLAYERS_PER_TEAM) {
+        return null;
+      }
+      return preferredTeam;
+    }
+    if (humanCyan >= SIM_CONFIG.MAX_PLAYERS_PER_TEAM && humanSolar >= SIM_CONFIG.MAX_PLAYERS_PER_TEAM) {
+      return null;
+    }
+    return humanCyan <= humanSolar ? TEAMS.CYAN : TEAMS.SOLAR;
+  }
+
+  _evictBotOnTeam(room, team) {
+    for (const [pid, m] of room.members.entries()) {
+      if (m.isBot && m.team === team) {
+        room.members.delete(pid);
+        removePlayerFromSim(room.sim, pid);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  _syncBots(room) {
+    if (!room.fillBots) return;
+    if (room.sim.status === 'finished') return;
+    for (const team of [TEAMS.CYAN, TEAMS.SOLAR]) {
+      while (this._countTeam(room, team, { includeBots: true }) < SIM_CONFIG.MAX_PLAYERS_PER_TEAM) {
+        const slot = this._pickFreeTeamSlot(room, team);
+        const botId = `bot_${team}_${slot}_${crypto.randomBytes(2).toString('hex')}`;
+        const label = BOT_CALLSIGNS[(team === TEAMS.CYAN ? 0 : 2) + slot] || `NavBot-${slot + 1}`;
+        const botMember = {
+          playerId: botId,
+          name: label,
+          team,
+          teamSlot: slot,
+          ready: true,
+          connected: true,
+          isBot: true,
+          sessionToken: null,
+          graceTimer: null,
+          meta: null,
+        };
+        room.members.set(botId, botMember);
+        addPlayerToSim(room.sim, botMember);
+      }
+    }
+  }
+
+  _humanMembers(room) {
+    return [...room.members.values()].filter((m) => !m.isBot);
+  }
+
+  _migrateHost(room) {
+    const humans = this._humanMembers(room);
+    const online = humans.find((m) => m.connected);
+    room.hostId = online ? online.playerId : humans[0]?.playerId || null;
+  }
+
   _ensureTickLoop(room) {
     if (room.tickTimer) return;
     const intervalMs = Math.max(10, Math.round(1000 / this.tickRate));
@@ -189,6 +280,17 @@ export class HarborLobby {
         this._stopTickLoop(room);
         return;
       }
+      // Step AI bots
+      for (const m of room.members.values()) {
+        if (m.isBot) {
+          const simTug = room.sim.players.get(m.playerId);
+          if (simTug) {
+            const botIn = computeBotInput(room.sim, simTug);
+            applyPlayerInput(room.sim, m.playerId, { ...botIn, seq: simTug.lastInputSeq + 1 });
+          }
+        }
+      }
+
       const prevCyan = room.sim.scores.cyan;
       const prevSolar = room.sim.scores.solar;
       stepSim(room.sim, SIM_CONFIG.DT);
@@ -225,6 +327,43 @@ export class HarborLobby {
     }
   }
 
+  _removeMemberExplicitly(room, playerId) {
+    const member = room.members.get(playerId);
+    if (!member) return;
+    if (member.graceTimer) {
+      clearTimeout(member.graceTimer);
+      member.graceTimer = null;
+    }
+    if (member.sessionToken) this.sessionTokens.delete(member.sessionToken);
+    room.members.delete(playerId);
+    removePlayerFromSim(room.sim, playerId);
+
+    const remainingHumans = this._humanMembers(room);
+    if (remainingHumans.length === 0) {
+      this._destroyRoomTimers(room);
+      this.rooms.delete(room.code);
+    } else {
+      if (room.hostId === playerId) this._migrateHost(room);
+      if (room.fillBots && room.sim.status === 'playing') {
+        this._syncBots(room);
+      }
+      this._broadcastRoomState(room);
+      if (room.sim.status === 'playing' || room.sim.status === 'finished') {
+        this._broadcastRoom(room, serializeSnapshot(room.sim, { includeEvents: false }));
+      }
+    }
+    this.scheduleRoomListBroadcast();
+  }
+
+  _expireDisconnectedMember(roomCode, playerId) {
+    const room = this.rooms.get(roomCode);
+    if (!room) return;
+    const member = room.members.get(playerId);
+    if (!member || member.connected) return;
+    member.graceTimer = null;
+    this._removeMemberExplicitly(room, playerId);
+  }
+
   _leaveCurrentRoom(meta) {
     if (!meta.roomCode) return;
     const room = this.rooms.get(meta.roomCode);
@@ -232,27 +371,47 @@ export class HarborLobby {
     meta.roomCode = null;
     meta.playerId = null;
     meta.role = 'lobby';
-    if (!room) return;
-
-    if (prevPlayerId && room.members.has(prevPlayerId)) {
-      room.members.delete(prevPlayerId);
-      removePlayerFromSim(room.sim, prevPlayerId);
-      if (room.members.size === 0) {
-        this._stopTickLoop(room);
-        this.rooms.delete(room.code);
-      } else {
-        if (room.hostId === prevPlayerId) {
-          room.hostId = [...room.members.keys()][0];
-        }
-        this._broadcastRoomState(room);
-      }
-      this.scheduleRoomListBroadcast();
+    if (room && prevPlayerId) {
+      this._removeMemberExplicitly(room, prevPlayerId);
     }
   }
 
   _onDisconnect(meta) {
-    this._leaveCurrentRoom(meta);
+    const room = meta.roomCode ? this.rooms.get(meta.roomCode) : null;
+    const playerId = meta.playerId;
+    meta.roomCode = null;
+    meta.playerId = null;
+    meta.role = 'lobby';
     this.clients.delete(meta.conn);
+
+    if (!room || !playerId) return;
+    const member = room.members.get(playerId);
+    if (!member) return;
+
+    // During playing or finished matches, hold slot for 15s reconnect grace window (offline grace immunity!)
+    if (room.sim.status === 'playing' || room.sim.status === 'finished') {
+      member.connected = false;
+      member.meta = null;
+      const simTug = room.sim.players.get(playerId);
+      if (simTug) {
+        simTug.connected = false;
+        simTug.vx = 0;
+        simTug.vy = 0;
+        simTug.input = { ax: 0, ay: 0, pulse: false, seq: simTug.lastInputSeq };
+      }
+      if (member.graceTimer) clearTimeout(member.graceTimer);
+      member.graceTimer = setTimeout(() => {
+        this._expireDisconnectedMember(room.code, playerId);
+      }, this.reconnectGraceMs);
+      member.graceTimer.unref();
+
+      this._broadcastRoomState(room);
+      this._broadcastRoom(room, serializeSnapshot(room.sim, { includeEvents: false }));
+      return;
+    }
+
+    // In lobby state, clean up immediately
+    this._removeMemberExplicitly(room, playerId);
   }
 
   _onMessage(meta, raw) {
@@ -277,6 +436,7 @@ export class HarborLobby {
           client_id: meta.clientId,
           name: meta.name,
           harbors: HARBOR_IDS,
+          reconnect_grace_ms: this.reconnectGraceMs,
           server_time_ms: Date.now(),
         });
         break;
@@ -299,7 +459,9 @@ export class HarborLobby {
         const code = makeRoomCode(this.rooms);
         const harbor = getHarbor(msg.harbor_id);
         const playerId = `p_${crypto.randomBytes(4).toString('hex')}`;
+        const sessionToken = crypto.randomBytes(16).toString('hex');
         const team = msg.preferred_team === TEAMS.SOLAR ? TEAMS.SOLAR : TEAMS.CYAN;
+        const fillBots = Boolean(msg.fill_bots);
         const sim = createSimState({
           roomCode: code,
           harborId: harbor.id,
@@ -310,6 +472,7 @@ export class HarborLobby {
           code,
           harborId: harbor.id,
           hostId: playerId,
+          fillBots,
           sim,
           members: new Map(),
           tickTimer: null,
@@ -321,14 +484,20 @@ export class HarborLobby {
           teamSlot: 0,
           ready: true,
           connected: true,
+          isBot: false,
+          sessionToken,
+          graceTimer: null,
           meta,
         };
         room.members.set(playerId, member);
         addPlayerToSim(sim, member);
+        this.sessionTokens.set(sessionToken, { roomCode: code, playerId });
         this.rooms.set(code, room);
         meta.roomCode = code;
         meta.playerId = playerId;
         meta.role = 'player';
+
+        if (fillBots) this._syncBots(room);
 
         meta.conn.sendJson({
           type: MSG_TYPES.ROOM_JOINED,
@@ -336,12 +505,14 @@ export class HarborLobby {
           player_id: playerId,
           team,
           harbor_id: room.harborId,
+          session_token: sessionToken,
+          reconnect_grace_ms: this.reconnectGraceMs,
           room: this._serializeRoom(room),
         });
         this._broadcastRoomState(room);
         this.scheduleRoomListBroadcast();
         if (msg.auto_start) {
-          this._startMatch(room);
+          this._startMatch(room, { incrementEpoch: false });
         }
         break;
       }
@@ -361,35 +532,52 @@ export class HarborLobby {
             player_id: existing.playerId,
             team: existing.team,
             harbor_id: room.harborId,
+            session_token: existing.sessionToken,
+            reconnect_grace_ms: this.reconnectGraceMs,
             idempotent: true,
             room: this._serializeRoom(room),
           });
           return;
         }
-        if (room.members.size >= SIM_CONFIG.MAX_PLAYERS_PER_ROOM) {
+
+        const totalHumans = this._humanMembers(room).length;
+        if (totalHumans >= SIM_CONFIG.MAX_PLAYERS_PER_ROOM) {
           this._sendError(meta, 'ROOM_FULL', `房间 ${code} 已满员（4/4）`, { room_code: code });
           return;
         }
-        const team = this._pickTeam(room, msg.preferred_team);
+        const team = this._pickTeamForHuman(room, msg.preferred_team);
         if (!team) {
           this._sendError(meta, 'TEAM_FULL', '目标阵营已满员（2/2）', { room_code: code });
           return;
         }
+
+        if (this._countTeam(room, team, { includeBots: true }) >= SIM_CONFIG.MAX_PLAYERS_PER_TEAM) {
+          if (!this._evictBotOnTeam(room, team)) {
+            this._sendError(meta, 'ROOM_FULL', `房间 ${code} 已满员（4/4）`, { room_code: code });
+            return;
+          }
+        }
+
         if (msg.name) meta.name = sanitizeName(msg.name, meta.name);
         this._leaveCurrentRoom(meta);
         const playerId = `p_${crypto.randomBytes(4).toString('hex')}`;
+        const sessionToken = crypto.randomBytes(16).toString('hex');
         const teamSlot = this._pickFreeTeamSlot(room, team);
         const member = {
           playerId,
           name: meta.name,
           team,
           teamSlot,
-          ready: false,
+          ready: true,
           connected: true,
+          isBot: false,
+          sessionToken,
+          graceTimer: null,
           meta,
         };
         room.members.set(playerId, member);
         addPlayerToSim(room.sim, member);
+        this.sessionTokens.set(sessionToken, { roomCode: code, playerId });
         meta.roomCode = code;
         meta.playerId = playerId;
         meta.role = 'player';
@@ -400,13 +588,61 @@ export class HarborLobby {
           player_id: playerId,
           team,
           harbor_id: room.harborId,
+          session_token: sessionToken,
+          reconnect_grace_ms: this.reconnectGraceMs,
           room: this._serializeRoom(room),
+          snapshot: room.sim.status !== 'lobby' ? serializeSnapshot(room.sim, { includeEvents: false }) : null,
         });
         this._broadcastRoomState(room);
-        if (room.sim.status === 'playing') {
-          meta.conn.sendJson(serializeSnapshot(room.sim, { includeEvents: false }));
-        }
         this.scheduleRoomListBroadcast();
+        break;
+      }
+
+      case MSG_TYPES.RECONNECT: {
+        const token = String(msg.session_token || '').trim();
+        const entry = this.sessionTokens.get(token);
+        if (!entry) {
+          this._sendError(meta, 'RECONNECT_EXPIRED', '重连令牌已失效或超过 15 秒宽限期');
+          return;
+        }
+        const room = this.rooms.get(entry.roomCode);
+        const member = room ? room.members.get(entry.playerId) : null;
+        if (!room || !member) {
+          this.sessionTokens.delete(token);
+          this._sendError(meta, 'RECONNECT_EXPIRED', '原房间已结束或席位已释放');
+          return;
+        }
+        if (member.graceTimer) {
+          clearTimeout(member.graceTimer);
+          member.graceTimer = null;
+        }
+        if (member.meta && member.meta.conn !== meta.conn && !member.meta.conn.closed) {
+          member.meta.roomCode = null;
+          member.meta.playerId = null;
+          member.meta.conn.close(1000, 'superseded_by_reconnect');
+        }
+        member.connected = true;
+        member.meta = meta;
+        const simTug = room.sim.players.get(member.playerId);
+        if (simTug) simTug.connected = true;
+
+        meta.roomCode = room.code;
+        meta.playerId = member.playerId;
+        meta.name = member.name;
+        meta.role = 'player';
+
+        const snap = serializeSnapshot(room.sim, { includeEvents: false });
+        meta.conn.sendJson({
+          type: MSG_TYPES.RECONNECTED,
+          room_code: room.code,
+          player_id: member.playerId,
+          team: member.team,
+          harbor_id: room.harborId,
+          session_token: member.sessionToken,
+          room: this._serializeRoom(room),
+          snapshot: snap,
+        });
+        this._broadcastRoomState(room);
         break;
       }
 
@@ -427,6 +663,7 @@ export class HarborLobby {
           this._sendError(meta, 'NOT_IN_ROOM', '当前未在房间内');
           return;
         }
+        if (msg.fill_bots !== undefined) room.fillBots = Boolean(msg.fill_bots);
         this._startMatch(room, { incrementEpoch: false });
         break;
       }
@@ -454,12 +691,13 @@ export class HarborLobby {
         break;
 
       default:
-        this._sendError(meta, 'UNSUPPORTED_IN_V03', `Message ${msg.type} not implemented in protocol ${PROTOCOL_VERSION}`);
+        this._sendError(meta, 'UNSUPPORTED_IN_V04', `Message ${msg.type} not implemented in protocol ${PROTOCOL_VERSION}`);
     }
   }
 
   _startMatch(room, { incrementEpoch = false } = {}) {
     startSimMatch(room.sim, { incrementEpoch });
+    if (room.fillBots) this._syncBots(room);
     const roomState = this._serializeRoom(room);
     const snap = serializeSnapshot(room.sim, { includeEvents: false });
     this._broadcastRoom(room, {
