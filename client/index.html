@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>星港调度战 · StarHarbor Online (v0.4)</title>
+  <title>星港调度战 · StarHarbor Online</title>
   <link rel="stylesheet" href="/styles/starharbor.css">
 </head>
 <body>
@@ -13,70 +13,94 @@
         <img src="/assets/emblem_cyan.svg" width="34" height="34" alt="蓝航调度">
         <div>
           <h1>星港调度战 · StarHarbor Online</h1>
-          <p class="subtitle">共享物理预测对账 · 15s 令牌断线重连 · AI 2v2 智能补位（v0.4）</p>
+          <p class="subtitle">Node 原生 RFC 6455 · 4P 惯性拖船货柜抢运 · 预测对账 · 观战与延迟仿真</p>
         </div>
       </div>
+
       <div class="scoreboard" aria-label="实时比分">
         <span class="score cyan">蓝航 <strong id="scoreCyan">0</strong></span>
         <span id="timerPill" class="timer">02:00</span>
         <span class="score solar"><strong id="scoreSolar">0</strong> 橙翼</span>
       </div>
+
       <div class="status-pills">
         <span id="connPill" class="pill warn">连接中…</span>
         <span id="roomPill" class="pill">未入房</span>
         <span id="rttPill" class="pill">RTT -- ms</span>
-        <button id="ghostBtn" class="btn" type="button" title="显示权威残影对比 (G)">残影 关</button>
-        <button id="muteBtn" class="btn" type="button" title="切换 WebAudio 音效 (M)">音效 开</button>
+        <button id="ghostBtn" class="btn compact" type="button" title="切换权威残影对比 (G)">残影 关</button>
+        <button id="muteBtn" class="btn compact" type="button" title="切换 WebAudio 音效 (M)">音效 开</button>
       </div>
     </header>
 
     <div id="reconnectBar" class="reconnect-bar hidden" role="alert">
-      <span id="reconnectText">连接中断，正在使用会话令牌尝试 15 秒宽限重连…</span>
-      <button id="abortReconnectBtn" class="btn danger" type="button">返回大厅</button>
+      <span id="reconnectText">连接中断，正在 15 秒宽限期内使用会话令牌自动重连…</span>
+      <button id="abortReconnectBtn" class="btn danger compact" type="button">返回大厅</button>
+    </div>
+
+    <div id="spectatorBar" class="spectator-bar hidden" role="status">
+      <div class="btn-row">
+        <strong>只读观战模式</strong>
+        <label class="inline-label" for="spectatorFocusSelect">聚焦拖船</label>
+        <select id="spectatorFocusSelect" class="compact-select">
+          <option value="">全景视图</option>
+        </select>
+      </div>
+      <button id="leaveSpectateBtn" class="btn spectate compact" type="button">退出观战</button>
     </div>
 
     <main class="workspace-grid">
       <section class="panel control-panel" aria-label="调度大厅控制面板">
-        <h2>调度大厅</h2>
+        <h2>调度大厅 · 2v2 编组</h2>
         <div class="form-row">
           <label for="pilotName">驾驶员代号</label>
-          <input id="pilotName" type="text" maxlength="18" placeholder="输入代号（默认自动生成）">
+          <input id="pilotName" type="text" maxlength="18" placeholder="输入代号（留空自动生成）">
         </div>
         <div class="form-row">
-          <label for="harborSelect">轨道货港地图</label>
+          <label for="harborSelect">轨道货港场景</label>
           <select id="harborSelect">
             <option value="harbor_01_orbital_ring">01 环轨一号货港 · Orbital Ring</option>
             <option value="harbor_02_slipstream_bay">02 滑流双闸中转站 · Slipstream Bay</option>
             <option value="harbor_03_reactor_drydock">03 聚变船坞干船台 · Reactor Drydock</option>
           </select>
         </div>
+
         <div class="btn-row">
           <button id="quickBotBtn" class="btn primary" type="button">单人 AI 2v2</button>
-          <button id="createRoomBtn" class="btn" type="button">创建房间</button>
+          <button id="createRoomBtn" class="btn" type="button">创建等待房</button>
           <button id="startMatchBtn" class="btn solar" type="button" disabled>发令开局</button>
           <button id="leaveRoomBtn" class="btn" type="button" disabled>退房</button>
         </div>
-        <div class="form-row" style="margin-top:10px;">
-          <label for="joinCodeInput">按房号加入</label>
+
+        <div class="form-row" style="margin-top:9px;">
+          <label for="joinCodeInput">按房号加入或观战</label>
           <div class="inline-join">
             <input id="joinCodeInput" type="text" maxlength="8" placeholder="6位房号">
-            <button id="joinCodeBtn" class="btn solar" type="button">参战</button>
+            <button id="joinCodeBtn" class="btn solar compact" type="button">参战</button>
+            <button id="spectateCodeBtn" class="btn spectate compact" type="button">观战</button>
           </div>
         </div>
         <div id="roomFeedback" class="feedback-banner hidden" role="status" aria-live="polite"></div>
 
+        <h3>可控网络延迟注入（对称 RTT）</h3>
+        <div class="btn-row" role="group" aria-label="延迟注入档位">
+          <button class="btn compact latency-btn active" type="button" data-latency="0">0 ms</button>
+          <button class="btn compact latency-btn" type="button" data-latency="50">50 ms</button>
+          <button class="btn compact latency-btn" type="button" data-latency="150">150 ms</button>
+        </div>
+
         <h3>活跃轨道房间</h3>
         <div id="roomList" class="room-list"></div>
 
-        <h3>房间成员</h3>
+        <h3>当前编组席位</h3>
         <div id="rosterBox" class="roster-compact"></div>
       </section>
 
       <section class="panel stage-panel" aria-label="轨道货港实景画布">
         <div class="stage-meta">
-          <span id="harborTitle">01 环轨一号货港</span>
-          <span id="tickInfo">Tick 0 · 货柜 0/3 · 牵引脉冲就绪</span>
+          <span id="harborTitle">01 环轨一号货港 · Orbital Ring</span>
+          <span id="tickInfo">Tick 0 · 货柜 0/3 · 脉冲就绪</span>
         </div>
+
         <div class="canvas-wrap">
           <canvas id="harborCanvas" width="1080" height="640"></canvas>
           <div id="matchBanner" class="match-banner hidden" role="dialog" aria-live="polite">
@@ -86,6 +110,23 @@
               <button id="rematchBtn" class="btn primary" type="button">再来一局</button>
             </div>
           </div>
+        </div>
+
+        <div id="touchDock" class="touch-dock hidden" aria-label="移动端触控区">
+          <div id="touchStick" class="touch-stick" role="application" aria-label="360度推进摇杆">
+            <div class="stick-ring"></div>
+            <div id="touchPuck" class="stick-puck"></div>
+          </div>
+          <div class="touch-actions">
+            <button id="touchPulseBtn" class="btn solar touch-pulse-btn" type="button">牵引打断<br><small>PULSE</small></button>
+          </div>
+        </div>
+
+        <div class="controls-hint">
+          <span><strong>WASD / 方向键</strong> 惯性推进</span>
+          <span><strong>Space / E</strong> 牵引打断与磁吸抢柜</span>
+          <span><strong>G</strong> 权威残影对比</span>
+          <span><strong>M</strong> 音效静音</span>
         </div>
       </section>
     </main>

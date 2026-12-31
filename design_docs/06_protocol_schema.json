@@ -1,19 +1,31 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "starharbor-mp-project-07652/protocol-schema/0.1.0",
-  "title": "StarHarbor Online RFC 6455 Protocol Schema (v0.1)",
+  "$id": "starharbor-mp-project-07652/protocol-schema/0.5.0",
+  "title": "StarHarbor Online RFC 6455 Multiplayer Protocol Schema (v0.5)",
   "oneOf": [
     { "$ref": "#/$defs/hello" },
     { "$ref": "#/$defs/list_rooms" },
     { "$ref": "#/$defs/create_room" },
     { "$ref": "#/$defs/join_room" },
+    { "$ref": "#/$defs/join_spectator" },
     { "$ref": "#/$defs/leave_room" },
     { "$ref": "#/$defs/set_ready" },
+    { "$ref": "#/$defs/start_match" },
+    { "$ref": "#/$defs/rematch" },
+    { "$ref": "#/$defs/player_input" },
+    { "$ref": "#/$defs/reconnect" },
+    { "$ref": "#/$defs/set_latency" },
     { "$ref": "#/$defs/ping" },
     { "$ref": "#/$defs/welcome" },
     { "$ref": "#/$defs/room_list" },
     { "$ref": "#/$defs/room_joined" },
+    { "$ref": "#/$defs/spectator_joined" },
     { "$ref": "#/$defs/room_state" },
+    { "$ref": "#/$defs/match_started" },
+    { "$ref": "#/$defs/snapshot" },
+    { "$ref": "#/$defs/match_ended" },
+    { "$ref": "#/$defs/reconnected" },
+    { "$ref": "#/$defs/latency_updated" },
     { "$ref": "#/$defs/pong" },
     { "$ref": "#/$defs/error" }
   ],
@@ -36,9 +48,13 @@
       "required": ["type"],
       "properties": {
         "type": { "const": "create_room" },
-        "name": { "type": "string" },
-        "harbor_id": { "type": "string" },
-        "preferred_team": { "enum": ["cyan", "solar"] }
+        "name": { "type": "string", "maxLength": 18 },
+        "harbor_id": { "enum": ["harbor_01_orbital_ring", "harbor_02_slipstream_bay", "harbor_03_reactor_drydock"] },
+        "preferred_team": { "enum": ["cyan", "solar"] },
+        "fill_bots": { "type": "boolean" },
+        "auto_start": { "type": "boolean" },
+        "match_duration_s": { "type": "number", "minimum": 1, "maximum": 600 },
+        "target_score": { "type": "integer", "minimum": 1, "maximum": 99 }
       }
     },
     "join_room": {
@@ -46,9 +62,18 @@
       "required": ["type", "room_code"],
       "properties": {
         "type": { "const": "join_room" },
-        "room_code": { "type": "string" },
-        "name": { "type": "string" },
+        "room_code": { "type": "string", "minLength": 4, "maxLength": 8 },
+        "name": { "type": "string", "maxLength": 18 },
         "preferred_team": { "enum": ["cyan", "solar"] }
+      }
+    },
+    "join_spectator": {
+      "type": "object",
+      "required": ["type", "room_code"],
+      "properties": {
+        "type": { "const": "join_spectator" },
+        "room_code": { "type": "string", "minLength": 4, "maxLength": 8 },
+        "name": { "type": "string", "maxLength": 18 }
       }
     },
     "leave_room": {
@@ -62,6 +87,47 @@
       "properties": {
         "type": { "const": "set_ready" },
         "ready": { "type": "boolean" }
+      }
+    },
+    "start_match": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": { "const": "start_match" },
+        "fill_bots": { "type": "boolean" }
+      }
+    },
+    "rematch": {
+      "type": "object",
+      "required": ["type"],
+      "properties": { "type": { "const": "rematch" } }
+    },
+    "player_input": {
+      "type": "object",
+      "required": ["type", "seq", "ax", "ay"],
+      "properties": {
+        "type": { "const": "player_input" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "ax": { "type": "number", "minimum": -1, "maximum": 1 },
+        "ay": { "type": "number", "minimum": -1, "maximum": 1 },
+        "pulse": { "type": "boolean" }
+      }
+    },
+    "reconnect": {
+      "type": "object",
+      "required": ["type", "session_token"],
+      "properties": {
+        "type": { "const": "reconnect" },
+        "session_token": { "type": "string", "minLength": 16 },
+        "room_code": { "type": "string" }
+      }
+    },
+    "set_latency": {
+      "type": "object",
+      "required": ["type", "latency_ms"],
+      "properties": {
+        "type": { "const": "set_latency" },
+        "latency_ms": { "enum": [0, 50, 150] }
       }
     },
     "ping": {
@@ -79,7 +145,10 @@
         "type": { "const": "welcome" },
         "protocol_version": { "type": "string" },
         "client_id": { "type": "string" },
-        "harbors": { "type": "array", "items": { "type": "string" } }
+        "harbors": { "type": "array", "items": { "type": "string" } },
+        "reconnect_grace_ms": { "type": "integer" },
+        "latency_presets_ms": { "type": "array", "items": { "type": "integer" } },
+        "server_time_ms": { "type": "number" }
       }
     },
     "room_list": {
@@ -92,24 +161,107 @@
     },
     "room_joined": {
       "type": "object",
-      "required": ["type", "room_code", "player_id", "team", "harbor_id"],
+      "required": ["type", "room_code", "player_id", "team", "harbor_id", "session_token"],
       "properties": {
         "type": { "const": "room_joined" },
         "room_code": { "type": "string" },
         "player_id": { "type": "string" },
         "team": { "enum": ["cyan", "solar"] },
-        "harbor_id": { "type": "string" }
+        "harbor_id": { "type": "string" },
+        "session_token": { "type": "string" },
+        "idempotent": { "type": "boolean" }
+      }
+    },
+    "spectator_joined": {
+      "type": "object",
+      "required": ["type", "room_code", "harbor_id", "read_only"],
+      "properties": {
+        "type": { "const": "spectator_joined" },
+        "room_code": { "type": "string" },
+        "harbor_id": { "type": "string" },
+        "read_only": { "const": true }
       }
     },
     "room_state": {
       "type": "object",
-      "required": ["type", "room_code", "harbor_id", "status", "members"],
+      "required": ["type", "room_code", "harbor_id", "status", "match_epoch", "members"],
       "properties": {
         "type": { "const": "room_state" },
         "room_code": { "type": "string" },
         "harbor_id": { "type": "string" },
         "status": { "enum": ["lobby", "playing", "finished"] },
-        "members": { "type": "array" }
+        "match_epoch": { "type": "integer", "minimum": 1 },
+        "members": { "type": "array" },
+        "spectator_count": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "match_started": {
+      "type": "object",
+      "required": ["type", "room_code", "harbor_id", "match_epoch", "snapshot"],
+      "properties": {
+        "type": { "const": "match_started" },
+        "room_code": { "type": "string" },
+        "harbor_id": { "type": "string" },
+        "match_epoch": { "type": "integer", "minimum": 1 },
+        "snapshot": { "$ref": "#/$defs/snapshot" }
+      }
+    },
+    "snapshot": {
+      "type": "object",
+      "required": ["type", "room_code", "harbor_id", "status", "match_epoch", "tick", "time_left_s", "scores", "players", "chutes", "adrift_pods"],
+      "properties": {
+        "type": { "const": "snapshot" },
+        "room_code": { "type": "string" },
+        "harbor_id": { "type": "string" },
+        "status": { "enum": ["lobby", "playing", "finished"] },
+        "match_epoch": { "type": "integer", "minimum": 1 },
+        "tick": { "type": "integer", "minimum": 0 },
+        "time_left_s": { "type": "number", "minimum": 0 },
+        "overtime": { "type": "boolean" },
+        "scores": {
+          "type": "object",
+          "required": ["cyan", "solar"],
+          "properties": {
+            "cyan": { "type": "integer", "minimum": 0 },
+            "solar": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "players": { "type": "array" },
+        "chutes": { "type": "array" },
+        "adrift_pods": { "type": "array" },
+        "events": { "type": "array" }
+      }
+    },
+    "match_ended": {
+      "type": "object",
+      "required": ["type", "room_code", "match_epoch", "winner", "end_reason", "scores"],
+      "properties": {
+        "type": { "const": "match_ended" },
+        "room_code": { "type": "string" },
+        "match_epoch": { "type": "integer", "minimum": 1 },
+        "winner": { "enum": ["cyan", "solar", null] },
+        "end_reason": { "enum": ["target_score", "time_expired", "overtime_sudden_death"] },
+        "scores": { "type": "object" }
+      }
+    },
+    "reconnected": {
+      "type": "object",
+      "required": ["type", "room_code", "player_id", "team", "harbor_id", "snapshot"],
+      "properties": {
+        "type": { "const": "reconnected" },
+        "room_code": { "type": "string" },
+        "player_id": { "type": "string" },
+        "team": { "enum": ["cyan", "solar"] },
+        "harbor_id": { "type": "string" },
+        "snapshot": { "$ref": "#/$defs/snapshot" }
+      }
+    },
+    "latency_updated": {
+      "type": "object",
+      "required": ["type", "latency_ms"],
+      "properties": {
+        "type": { "const": "latency_updated" },
+        "latency_ms": { "enum": [0, 50, 150] }
       }
     },
     "pong": {
@@ -118,7 +270,8 @@
       "properties": {
         "type": { "const": "pong" },
         "client_time_ms": { "type": "number" },
-        "server_time_ms": { "type": "number" }
+        "server_time_ms": { "type": "number" },
+        "latency_ms": { "type": "number" }
       }
     },
     "error": {

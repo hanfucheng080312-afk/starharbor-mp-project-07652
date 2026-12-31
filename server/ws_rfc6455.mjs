@@ -73,15 +73,19 @@ export class Rfc6455Connection extends EventEmitter {
     this._fragChunks = [];
     this._fragOpcode = null;
     this._pendingMessages = [];
+    this._hasEverListened = false;
 
     if (!isServer) {
       this.on('newListener', (eventName) => {
-        if (eventName === 'message' && this._pendingMessages.length > 0) {
-          queueMicrotask(() => {
-            while (this._pendingMessages.length > 0 && this.listenerCount('message') > 0) {
-              this.emit('message', this._pendingMessages.shift());
-            }
-          });
+        if (eventName === 'message' && !this._hasEverListened) {
+          this._hasEverListened = true;
+          const queued = this._pendingMessages;
+          this._pendingMessages = [];
+          if (queued.length > 0) {
+            queueMicrotask(() => {
+              for (const text of queued) this.emit('message', text);
+            });
+          }
         }
       });
     }
@@ -253,7 +257,7 @@ export class Rfc6455Connection extends EventEmitter {
   }
 
   _deliverMessage(text) {
-    if (!this.isServer && this.listenerCount('message') === 0) {
+    if (!this.isServer && !this._hasEverListened) {
       this._pendingMessages.push(text);
       return;
     }

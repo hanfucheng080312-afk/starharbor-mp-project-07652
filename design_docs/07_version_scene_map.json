@@ -1,0 +1,108 @@
+{
+  "schema_version": "1.0.0",
+  "project_id": "starharbor-mp-project-07652",
+  "task_id": "ClawHunt #16664 (B3 可运行游戏工程·多人联机·专家·#07652)",
+  "code_tree_hash_scope": [
+    "server/",
+    "client/",
+    "shared/",
+    "assets/"
+  ],
+  "harbors": [
+    "harbor_01_orbital_ring",
+    "harbor_02_slipstream_bay",
+    "harbor_03_reactor_drydock"
+  ],
+  "milestones": [
+    {
+      "tag": "v0.1-dock-protocol",
+      "protocol_version": "0.1.0",
+      "commit_sha": "e8782b353de0016cd56656ad4b2ac86590aee65a",
+      "code_file_count": 11,
+      "code_tree_sha256": "b6c91c34ec42cf9b2252d5552dfd7994227075af1745f674ae3316e7a14ab1aa",
+      "supported_harbors": [
+        "harbor_01_orbital_ring",
+        "harbor_02_slipstream_bay",
+        "harbor_03_reactor_drydock"
+      ],
+      "tickets": [
+        "TICKET-01",
+        "TICKET-02"
+      ],
+      "startup_command": "node server/server.mjs --port 8741",
+      "summary": "Node 原生 RFC 6455 WebSocket 握手与多房间隔离、2v2 蓝橙阵营分队及 JSON Schema 协议原型"
+    },
+    {
+      "tag": "v0.2-tug-physics-sync",
+      "protocol_version": "0.2.0",
+      "commit_sha": "e22920aa0ed34e183427f64b3236ee95830255c3",
+      "code_file_count": 14,
+      "code_tree_sha256": "dc10a4e921ebdb66368ebdb7f49649c2a49cf77b4874bca5b725bdbf0bfc9f69",
+      "supported_harbors": [
+        "harbor_01_orbital_ring",
+        "harbor_02_slipstream_bay",
+        "harbor_03_reactor_drydock"
+      ],
+      "tickets": [
+        "TICKET-03",
+        "TICKET-04"
+      ],
+      "startup_command": "node server/server.mjs --port 8741",
+      "summary": "30Hz 纯函数权威拖船惯性物理、3 座星港对称地图、磁轨滑流、货柜牵引挂载质量减速与 4 端快照广播一致"
+    },
+    {
+      "tag": "v0.3-beam-docking",
+      "protocol_version": "0.3.0",
+      "commit_sha": "cc4a96ec6816153a6d0b144ab815c81f403b140f",
+      "code_file_count": 15,
+      "code_tree_sha256": "bc674ddaafd489677b58b8b59121803461f10210053b57b0a3b28f3570d1c7b1",
+      "supported_harbors": [
+        "harbor_01_orbital_ring",
+        "harbor_02_slipstream_bay",
+        "harbor_03_reactor_drydock"
+      ],
+      "tickets": [
+        "TICKET-05",
+        "TICKET-06"
+      ],
+      "startup_command": "node server/server.mjs --port 8741",
+      "summary": "电磁牵引打断技、货柜弹落与磁吸抢夺、泊位入港计分、120 秒零漂移突然死亡加时赛与 WebAudio 音效"
+    },
+    {
+      "tag": "v0.4-predict-reconnect",
+      "protocol_version": "0.4.0",
+      "commit_sha": "75e95810a88603fbe2396446e6ae65ce88f12911",
+      "code_file_count": 17,
+      "code_tree_sha256": "87583d6c78f6b79a508f9567718c60c640e669306a06d3341dfda5f3c34a3215",
+      "supported_harbors": [
+        "harbor_01_orbital_ring",
+        "harbor_02_slipstream_bay",
+        "harbor_03_reactor_drydock"
+      ],
+      "tickets": [
+        "TICKET-07",
+        "TICKET-08"
+      ],
+      "startup_command": "node server/server.mjs --port 8741",
+      "summary": "共享 shared/physics.mjs 客户端预测对账、15 秒会话令牌断线重连（离线保护+逾期 AI 自动补位）与 2v2 智能补位 Bot"
+    },
+    {
+      "tag": "v0.5-release",
+      "protocol_version": "0.5.0",
+      "commit_sha": "PENDING_TAG_ANCHOR",
+      "code_file_count": 18,
+      "code_tree_sha256": "d90958bc8c5c4d9fd06c4c0691671ffb6f01de20cfc7575f668161dbdbfba1e2",
+      "supported_harbors": [
+        "harbor_01_orbital_ring",
+        "harbor_02_slipstream_bay",
+        "harbor_03_reactor_drydock"
+      ],
+      "tickets": [
+        "TICKET-09",
+        "TICKET-10"
+      ],
+      "startup_command": "node server/server.mjs --port 8741",
+      "summary": "只读观战席、0/50/150ms 对称延迟注入、跨结算重连面板恢复、移动端 360° 摇杆与 4 路并发 Node + 真浏览器 E2E 验收套件"
+    }
+  ]
+}

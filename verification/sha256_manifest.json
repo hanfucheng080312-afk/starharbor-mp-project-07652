@@ -1,0 +1,140 @@
+{
+  "schema_version": "1.0.0",
+  "project_id": "starharbor-mp-project-07652",
+  "excluded_self_files": [
+    "verification/sha256_manifest.json",
+    "verification/verification_report.md"
+  ],
+  "file_count": 32,
+  "tree_sha256": "4264261469e7fbc901208079fc139ca278132ef1e95f6c30fd7cf405bec74325",
+  "files": {
+    "DELIVERY_SPEC.md": {
+      "sha256": "2d9cf280b3efb222efc18527c5d714106809f96de92ee12e6f52d4c71c49ebaf",
+      "bytes": 10750
+    },
+    "LICENSE_AND_PROVENANCE.md": {
+      "sha256": "9f87dc356692ad0a55ef646e7fe117a05a97fdf15bc54d2da6d4f650cca97d9d",
+      "bytes": 7079
+    },
+    "README.md": {
+      "sha256": "be1df3891a0d3c788fded9813e25203a38957f1360e415324bcde9a8f791e86e",
+      "bytes": 6772
+    },
+    "assets/cargo_pod.svg": {
+      "sha256": "d7a0ed1999d0ad60a924b51b52258c8feb89a109bde72589b4773b0d27ce72b0",
+      "bytes": 551
+    },
+    "assets/emblem_cyan.svg": {
+      "sha256": "76f0787d5e105b86ff550518ef5293fbd51147300b33a45d273b03024fe44302",
+      "bytes": 779
+    },
+    "assets/emblem_solar.svg": {
+      "sha256": "d9f0eed51307ca2e23cc2f668f08bfff90b8c101ad498bfcea5c362cf9dfd9e5",
+      "bytes": 798
+    },
+    "assets/harbor_blueprint.svg": {
+      "sha256": "fd107daed3eb59406db694b9d55f6d47e25b925f61aa2e2e2217d24b34bc6b05",
+      "bytes": 4129
+    },
+    "client/index.html": {
+      "sha256": "7608aa34b9bd77ca4ff2a1aa805dc63875d9b47ac00570c3ebdf0203269ec24c",
+      "bytes": 6412
+    },
+    "client/src/app.js": {
+      "sha256": "43ee96e0cc88025b93cf2b559741f827669b626d657f448bfbdd635ed340342a",
+      "bytes": 26116
+    },
+    "client/src/prediction.js": {
+      "sha256": "c385a1b352da8691fe09f42ee0f116132ed093cf1fa9838e0814269a0ec9ec58",
+      "bytes": 3692
+    },
+    "client/src/renderer.js": {
+      "sha256": "09d60eaf46ac3fa11d895a535a2b8d59fe21f4cd992b6046111c4934350f079e",
+      "bytes": 17839
+    },
+    "client/src/sfx.js": {
+      "sha256": "026a06194bbeb8baa5b691778fd51297624682671ec34af35e72916c1439fe18",
+      "bytes": 2941
+    },
+    "client/src/touch_controls.js": {
+      "sha256": "2cf189a9c235dd80cbeec74c39235cfe09856342c0018a8329e7284a2b094f6b",
+      "bytes": 2603
+    },
+    "client/styles/starharbor.css": {
+      "sha256": "2ba6530a92a0443f33c98373b76ed49c28ae1e5db8ef976113477cfa85f7c652",
+      "bytes": 9386
+    },
+    "design_docs/01_protocol_spec.md": {
+      "sha256": "d1eb9bf6a5afa61e2bd52b92d4d1cd528555eb4e57e794e81305dc21860f1cb8",
+      "bytes": 2183
+    },
+    "design_docs/02_state_machine_and_sync.md": {
+      "sha256": "06125a91eb20c59034b9bc9f93aae47f3583c515c602c30a188f45c2a5d16a8a",
+      "bytes": 1946
+    },
+    "design_docs/03_balance_and_harbors.md": {
+      "sha256": "0561c1fa2dc0f89a9cb07b780b8d4e18f926993374474255d51741a6f7f37ed3",
+      "bytes": 2158
+    },
+    "design_docs/04_reconnect_prediction.md": {
+      "sha256": "8dbe99f896d7a3e288f2881e4d2118a07aa2058c9a3df1764fec88ee84aceb26",
+      "bytes": 2485
+    },
+    "design_docs/05_tickets.md": {
+      "sha256": "66115587200eeb34f398dcb83f8d131097a506724ba1bb97a7bf1fb30bf4f940",
+      "bytes": 3486
+    },
+    "design_docs/06_protocol_schema.json": {
+      "sha256": "82a4cbb731d7d63dc540e2799db7a61df0d5fa04fad8e94432907667a0500776",
+      "bytes": 9792
+    },
+    "design_docs/07_version_scene_map.json": {
+      "sha256": "304dfae7040cdd53f816a00ae2ebd2e6d9ab929f536004e85c59cd62fb438869",
+      "bytes": 3881
+    },
+    "package.json": {
+      "sha256": "350939fb81e2837c9d13e0d5fa2df0d88ee03e207bf723cea243143fcdb5a2ec",
+      "bytes": 1165
+    },
+    "server/bot_ai.mjs": {
+      "sha256": "5e954656d78f1862c994a0ff02e08805f4fbe612bf57d56726a0a042e557bb99",
+      "bytes": 5612
+    },
+    "server/room_lobby.mjs": {
+      "sha256": "ccb4ef5c03ad9fd9bd288e16ca5afe7b143e4a735e801b0e1008bd5f85754e09",
+      "bytes": 29807
+    },
+    "server/room_sim.mjs": {
+      "sha256": "19a080aff76d96b1298de76d6680e20a7f380f2930f49d8d7a5d4712b003d804",
+      "bytes": 15575
+    },
+    "server/server.mjs": {
+      "sha256": "c85f60f2c9eca3d00e954d7c8139b0409a768d608321495323e4996a27dbc59d",
+      "bytes": 6004
+    },
+    "server/ws_rfc6455.mjs": {
+      "sha256": "cc714e9fa59945687be47f2810e84e1c99bf5e165ddfa8b109a6b55bc7d7337c",
+      "bytes": 11424
+    },
+    "shared/constants.mjs": {
+      "sha256": "896fde83ae5cbfce5831745b8487e663748e26728417bdbad6c26990dd381e96",
+      "bytes": 7495
+    },
+    "shared/physics.mjs": {
+      "sha256": "3c4e399f8adea62cdff65ca216c34604a034d032ec5d9620dad2a0136368a712",
+      "bytes": 7053
+    },
+    "verification/audit_manifest.py": {
+      "sha256": "979eb466dd25c064fd4b8bcd7cc22d6dc9012f9fb3bcdae17dd94461632d3a22",
+      "bytes": 4365
+    },
+    "verification/verify_e2e_browser.mjs": {
+      "sha256": "1be58b6a0a8cc55692f9f7a3d6e8370dfa3f4c0676195b220eb4317e4fb48bf9",
+      "bytes": 19020
+    },
+    "verification/verify_mp_pack.mjs": {
+      "sha256": "ae1d13b2727cf9448fda4665400b2acde6e16a6586a1746fa1044f96589c3469",
+      "bytes": 34640
+    }
+  }
+}

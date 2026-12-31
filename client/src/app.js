@@ -1,11 +1,15 @@
 /**
- * StarHarbor Online (星港调度战) — v0.4 Client with Shared-Physics Prediction, AUTH Ghost & 15s Token Reconnect
+ * StarHarbor Online (星港调度战) — v0.5 Production Browser Client
+ * Shared-physics prediction/reconciliation, AUTH ghost, 15s session-token reconnect,
+ * read-only spectator mode with camera focus, 0/50/150ms latency injection, mobile 360° touch stick,
+ * unified match-end recovery across reload/reconnect/spectate & clean room-switch stage teardown.
  */
 
 import { MSG_TYPES, TEAM_LABELS, getHarbor } from '/shared/constants.mjs';
 import { ClientPredictor } from '/src/prediction.js';
 import { StarHarborRenderer } from '/src/renderer.js';
 import { StarHarborSfx } from '/src/sfx.js';
+import { TouchControls } from '/src/touch_controls.js';
 
 const STORAGE_KEY = 'starharbor_session_v1';
 
@@ -18,6 +22,9 @@ const els = {
   reconnectBar: document.getElementById('reconnectBar'),
   reconnectText: document.getElementById('reconnectText'),
   abortReconnectBtn: document.getElementById('abortReconnectBtn'),
+  spectatorBar: document.getElementById('spectatorBar'),
+  spectatorFocusSelect: document.getElementById('spectatorFocusSelect'),
+  leaveSpectateBtn: document.getElementById('leaveSpectateBtn'),
   scoreCyan: document.getElementById('scoreCyan'),
   scoreSolar: document.getElementById('scoreSolar'),
   timerPill: document.getElementById('timerPill'),
@@ -29,6 +36,7 @@ const els = {
   leaveRoomBtn: document.getElementById('leaveRoomBtn'),
   joinCodeInput: document.getElementById('joinCodeInput'),
   joinCodeBtn: document.getElementById('joinCodeBtn'),
+  spectateCodeBtn: document.getElementById('spectateCodeBtn'),
   roomFeedback: document.getElementById('roomFeedback'),
   roomList: document.getElementById('roomList'),
   rosterBox: document.getElementById('rosterBox'),
@@ -39,6 +47,11 @@ const els = {
   bannerTitle: document.getElementById('bannerTitle'),
   bannerDetail: document.getElementById('bannerDetail'),
   rematchBtn: document.getElementById('rematchBtn'),
+  touchDock: document.getElementById('touchDock'),
+  touchStick: document.getElementById('touchStick'),
+  touchPuck: document.getElementById('touchPuck'),
+  touchPulseBtn: document.getElementById('touchPulseBtn'),
+  latencyBtns: [...document.querySelectorAll('.latency-btn')],
 };
 
 const renderer = new StarHarborRenderer(els.canvas);
@@ -48,19 +61,37 @@ const keys = new Set();
 
 const state = {
   ws: null,
+  connected: false,
   roomCode: null,
   playerId: null,
+  role: 'lobby', // 'lobby' | 'player' | 'spectator'
   sessionToken: null,
   harborId: 'harbor_01_orbital_ring',
   matchEpoch: 0,
   room: null,
+  roomsCache: [],
   snapshot: null,
   inputSeq: 0,
   pendingPulse: false,
   showGhost: false,
+  latencyMs: 0,
+  rttMs: null,
+  spectatorFocusId: '',
   playedVictoryEpochKey: null,
   reconnectTimer: null,
+  pingTimer: null,
 };
+
+const touch = new TouchControls({
+  stickEl: els.touchStick,
+  puckEl: els.touchPuck,
+  pulseBtnEl: els.touchPulseBtn,
+  onPulse: () => {
+    if (state.role === 'player' && state.room?.status === 'playing') {
+      state.pendingPulse = true;
+    }
+  },
+});
 
 function saveSession(roomCode, sessionToken) {
   try {
@@ -70,7 +101,7 @@ function saveSession(roomCode, sessionToken) {
       sessionStorage.removeItem(STORAGE_KEY);
     }
   } catch {
-    // ignore storage restriction
+    // ignore
   }
 }
 
@@ -83,13 +114,43 @@ function loadSession() {
   }
 }
 
-function showFeedback(text) {
+function updateTopBannerBodyClass() {
+  const hasBanner =
+    !els.reconnectBar.classList.contains('hidden') || !els.spectatorBar.classList.contains('hidden');
+  document.body.classList.toggle('has-top-banner', hasBanner);
+}
+
+function updateTouchDockVisibility() {
+  const isNarrow = window.innerWidth <= 980;
+  const activePlayer = state.role === 'player' && state.room?.status === 'playing';
+  els.touchDock.classList.toggle('hidden', !(isNarrow && activePlayer));
+}
+
+function showFeedback(text, { spectateRoomCode = null } = {}) {
+  els.roomFeedback.innerHTML = '';
   if (!text) {
     els.roomFeedback.classList.add('hidden');
-    els.roomFeedback.textContent = '';
     return;
   }
-  els.roomFeedback.textContent = text;
+  const span = document.createElement('span');
+  span.textContent = text;
+  els.roomFeedback.appendChild(span);
+
+  if (spectateRoomCode) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn spectate compact';
+    btn.textContent = `改用观战 (${spectateRoomCode})`;
+    btn.addEventListener('click', () => {
+      showFeedback('');
+      send({
+        type: MSG_TYPES.JOIN_SPECTATOR,
+        room_code: spectateRoomCode,
+        name: els.pilotName.value.trim(),
+      });
+    });
+    els.roomFeedback.appendChild(btn);
+  }
   els.roomFeedback.classList.remove('hidden');
 }
 
@@ -99,7 +160,7 @@ function hideMatchBanner() {
 
 function syncMatchBanner(source, { playSound = false } = {}) {
   const status = source?.status || state.room?.status;
-  if (status !== 'finished') {
+  if (!state.roomCode || status !== 'finished') {
     hideMatchBanner();
     return;
   }
@@ -114,31 +175,13 @@ function syncMatchBanner(source, { playSound = false } = {}) {
   };
   els.bannerTitle.textContent = winLabel;
   els.bannerDetail.textContent = `最终比分 蓝航 ${scores.cyan} : ${scores.solar} 橙翼 · ${reasonMap[endReason] || endReason || ''}`;
+  els.rematchBtn.classList.toggle('hidden', state.role !== 'player');
   els.matchBanner.classList.remove('hidden');
 
   const key = `${state.roomCode}:${state.matchEpoch}`;
   if (playSound && state.playedVictoryEpochKey !== key) {
     state.playedVictoryEpochKey = key;
     sfx.playVictory();
-  }
-}
-
-function clearMatchStageState(room) {
-  state.snapshot = null;
-  predictor.reset();
-  renderer.clearEffects();
-  hideMatchBanner();
-  const scores = room?.scores || { cyan: 0, solar: 0 };
-  els.scoreCyan.textContent = String(scores.cyan ?? 0);
-  els.scoreSolar.textContent = String(scores.solar ?? 0);
-  els.timerPill.textContent = formatTimer(room?.time_left_s ?? room?.match_duration_s ?? 120, false);
-  els.timerPill.classList.remove('overtime');
-  els.tickInfo.textContent = 'Tick 0 · 挂载 0/3 · 脉冲就绪';
-}
-
-function send(obj) {
-  if (state.ws && state.ws.readyState === WebSocket.OPEN) {
-    state.ws.send(JSON.stringify(obj));
   }
 }
 
@@ -150,31 +193,100 @@ function formatTimer(sec, overtime = false) {
   return `${mm}:${ss}`;
 }
 
+function clearMatchStageState(room) {
+  state.snapshot = null;
+  predictor.reset();
+  renderer.clearEffects();
+  touch.reset();
+  hideMatchBanner();
+  const scores = room?.scores || { cyan: 0, solar: 0 };
+  els.scoreCyan.textContent = String(scores.cyan ?? 0);
+  els.scoreSolar.textContent = String(scores.solar ?? 0);
+  els.timerPill.textContent = formatTimer(room?.time_left_s ?? room?.match_duration_s ?? 120, false);
+  els.timerPill.classList.remove('overtime');
+  els.tickInfo.textContent = 'Tick 0 · 货柜 0/3 · 脉冲就绪';
+  updateTouchDockVisibility();
+  if (window.innerWidth <= 980 && (!room || room.status === 'lobby')) {
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }
+}
+
+function send(obj) {
+  if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+    state.ws.send(JSON.stringify(obj));
+  }
+}
+
+function updateSpectatorBar(room) {
+  const isSpec = state.role === 'spectator' && Boolean(state.roomCode);
+  els.spectatorBar.classList.toggle('hidden', !isSpec);
+  updateTopBannerBodyClass();
+  if (!isSpec) return;
+
+  const currentVal = state.spectatorFocusId;
+  const members = room?.members || [];
+  els.spectatorFocusSelect.innerHTML = '<option value="">全景视图</option>';
+  for (const m of members) {
+    const opt = document.createElement('option');
+    opt.value = m.player_id;
+    opt.textContent = `${m.name} (${TEAM_LABELS[m.team]})`;
+    if (m.player_id === currentVal) opt.selected = true;
+    els.spectatorFocusSelect.appendChild(opt);
+  }
+  if (currentVal && !members.some((m) => m.player_id === currentVal)) {
+    state.spectatorFocusId = '';
+  }
+}
+
 function renderRoomList(rooms) {
+  state.roomsCache = Array.isArray(rooms) ? rooms : [];
   els.roomList.innerHTML = '';
-  if (!rooms || rooms.length === 0) {
-    els.roomList.innerHTML = '<p class="empty-hint">暂无活跃房间</p>';
+  if (state.roomsCache.length === 0) {
+    els.roomList.innerHTML = '<p class="empty-hint">暂无活跃房间，点击上方「单人 AI 2v2」或「创建等待房」</p>';
     return;
   }
-  for (const r of rooms) {
+  for (const r of state.roomsCache) {
     const card = document.createElement('div');
     card.className = 'room-card';
     const info = document.createElement('div');
-    info.innerHTML = `<strong>${r.room_code}</strong><div class="room-meta">${getHarbor(r.harbor_id).name} · ${r.player_count}/${r.max_players}人 · ${r.scores.cyan}:${r.scores.solar}</div>`;
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'btn solar';
-    if (state.roomCode === r.room_code) {
-      btn.textContent = '当前房间';
-      btn.disabled = true;
+    const statusText = r.status === 'playing' ? '对战中' : r.status === 'finished' ? '已结算' : '等待中';
+    info.innerHTML = `<strong>${r.room_code}</strong><div class="room-meta">${getHarbor(r.harbor_id).name} · ${statusText} · ${r.player_count}/${r.max_players}人 · 观战${r.spectator_count || 0} · ${r.scores.cyan}:${r.scores.solar}</div>`;
+
+    const actions = document.createElement('div');
+    actions.className = 'btn-row';
+
+    const joinBtn = document.createElement('button');
+    joinBtn.type = 'button';
+    if (state.roomCode === r.room_code && state.role === 'player') {
+      joinBtn.className = 'btn compact current-room-btn';
+      joinBtn.textContent = '当前房间';
+      joinBtn.disabled = true;
     } else {
-      btn.textContent = '参战';
-      btn.addEventListener('click', () => {
+      joinBtn.className = 'btn solar compact';
+      joinBtn.textContent = '参战';
+      joinBtn.addEventListener('click', () => {
         showFeedback('');
         send({ type: MSG_TYPES.JOIN_ROOM, room_code: r.room_code, name: els.pilotName.value.trim() });
       });
     }
-    card.append(info, btn);
+
+    const specBtn = document.createElement('button');
+    specBtn.type = 'button';
+    if (state.roomCode === r.room_code && state.role === 'spectator') {
+      specBtn.className = 'btn compact current-room-btn';
+      specBtn.textContent = '观战中';
+      specBtn.disabled = true;
+    } else {
+      specBtn.className = 'btn spectate compact';
+      specBtn.textContent = '观战';
+      specBtn.addEventListener('click', () => {
+        showFeedback('');
+        send({ type: MSG_TYPES.JOIN_SPECTATOR, room_code: r.room_code, name: els.pilotName.value.trim() });
+      });
+    }
+
+    actions.append(joinBtn, specBtn);
+    card.append(info, actions);
     els.roomList.appendChild(card);
   }
 }
@@ -186,19 +298,26 @@ function renderRoster(room) {
     els.startMatchBtn.disabled = true;
     els.leaveRoomBtn.disabled = true;
     document.body.classList.remove('in-match');
+    updateSpectatorBar(null);
+    updateTouchDockVisibility();
     return;
   }
   els.leaveRoomBtn.disabled = false;
-  els.startMatchBtn.disabled = room.status === 'playing';
+  els.startMatchBtn.disabled = state.role !== 'player' || room.status === 'playing';
   els.harborTitle.textContent = `${getHarbor(room.harbor_id).name} (${room.room_code})`;
-  document.body.classList.toggle('in-match', room.status === 'playing' || room.status === 'finished');
+  const activeStage = room.status === 'playing' || room.status === 'finished';
+  document.body.classList.toggle('in-match', activeStage);
+  updateSpectatorBar(room);
+  updateTouchDockVisibility();
+
   for (const m of room.members) {
     const card = document.createElement('div');
     card.className = `member-card ${m.team}`;
     const tags = [
       m.player_id === state.playerId ? '你' : '',
+      m.is_host ? '房主' : '',
       m.is_bot ? 'AI' : '',
-      !m.connected ? '断线保护' : '',
+      !m.connected ? '离线保护' : '',
     ]
       .filter(Boolean)
       .join(' · ');
@@ -211,17 +330,28 @@ function applySnapshot(msg) {
   if (msg.room_code !== state.roomCode) return;
   if (msg.match_epoch && state.matchEpoch && msg.match_epoch < state.matchEpoch) return;
   state.snapshot = msg;
-  predictor.reconcile(msg, state.playerId);
+  predictor.reconcile(msg, state.role === 'player' ? state.playerId : null);
   renderer.ingestEvents(msg.events);
   sfx.playEvents(msg.events);
   els.scoreCyan.textContent = String(msg.scores?.cyan ?? 0);
   els.scoreSolar.textContent = String(msg.scores?.solar ?? 0);
   els.timerPill.textContent = formatTimer(msg.time_left_s, msg.overtime);
   els.timerPill.classList.toggle('overtime', Boolean(msg.overtime));
-  const me = (msg.players || []).find((p) => p.player_id === state.playerId);
-  const cdText = me && me.disruptor_cd > 0 ? `冷却 ${(me.disruptor_cd / 30).toFixed(1)}s` : '脉冲就绪';
-  els.tickInfo.textContent = `Tick ${msg.tick} · 挂载 ${me ? me.carried_pods.length : 0}/3 · ${cdText} · 误差 ${predictor.lastErrorPx.toFixed(1)}px`;
+  if (state.role === 'player') {
+    const me = (msg.players || []).find((p) => p.player_id === state.playerId);
+    const cdText = me && me.disruptor_cd > 0 ? `冷却 ${(me.disruptor_cd / 30).toFixed(1)}s` : '脉冲就绪';
+    const wt = me ? me.cargo_weight.toFixed(1) : '0.0';
+    els.tickInfo.textContent = `Tick ${msg.tick} · 货柜 ${me ? me.carried_pods.length : 0}/3 (重${wt}) · ${cdText} · 对账 ${predictor.lastErrorPx.toFixed(1)}px`;
+  } else {
+    els.tickInfo.textContent = `Tick ${msg.tick} · 只读观战 · 蓝航 ${msg.scores?.cyan ?? 0} : ${msg.scores?.solar ?? 0} 橙翼`;
+  }
   syncMatchBanner(msg, { playSound: false });
+}
+
+function updateRttPill(rtt) {
+  state.rttMs = rtt;
+  els.rttPill.textContent = `RTT ${rtt} ms`;
+  els.rttPill.className = rtt > 110 ? 'pill danger' : rtt > 40 ? 'pill warn' : 'pill ok';
 }
 
 function connect() {
@@ -230,46 +360,85 @@ function connect() {
   state.ws = ws;
 
   ws.addEventListener('open', () => {
+    state.connected = true;
     els.connPill.textContent = '在线 · 30Hz';
     els.connPill.className = 'pill ok';
     send({ type: MSG_TYPES.PING, client_time_ms: Date.now() });
+    if (state.latencyMs > 0) {
+      send({ type: MSG_TYPES.SET_LATENCY, latency_ms: state.latencyMs });
+    }
     const saved = loadSession();
     if (saved?.sessionToken) {
       els.reconnectBar.classList.remove('hidden');
       els.reconnectText.textContent = `正在凭会话令牌恢复房间 ${saved.roomCode}…`;
+      updateTopBannerBodyClass();
       send({ type: MSG_TYPES.RECONNECT, session_token: saved.sessionToken, room_code: saved.roomCode });
     }
+    if (state.pingTimer) clearInterval(state.pingTimer);
+    state.pingTimer = setInterval(() => {
+      if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+        send({ type: MSG_TYPES.PING, client_time_ms: Date.now() });
+      }
+    }, 2000);
   });
 
   ws.addEventListener('close', () => {
+    state.connected = false;
     els.connPill.textContent = '连接断开';
     els.connPill.className = 'pill danger';
-    if (state.sessionToken) {
+    if (state.pingTimer) {
+      clearInterval(state.pingTimer);
+      state.pingTimer = null;
+    }
+    if (state.sessionToken && state.role === 'player') {
       els.reconnectBar.classList.remove('hidden');
       els.reconnectText.textContent = '连接中断，正在 15 秒宽限期内自动重连…';
+      updateTopBannerBodyClass();
       if (state.reconnectTimer) clearTimeout(state.reconnectTimer);
-      state.reconnectTimer = setTimeout(() => connect(), 900);
+      state.reconnectTimer = setTimeout(() => connect(), 800);
     }
   });
 
   ws.addEventListener('message', (ev) => {
     const msg = JSON.parse(ev.data);
-    if (msg.type === MSG_TYPES.ROOM_LIST) renderRoomList(msg.rooms);
-    else if (msg.type === MSG_TYPES.ROOM_JOINED || msg.type === MSG_TYPES.RECONNECTED) {
+    if (msg.type === MSG_TYPES.ROOM_LIST) {
+      renderRoomList(msg.rooms);
+    } else if (msg.type === MSG_TYPES.ROOM_JOINED || msg.type === MSG_TYPES.RECONNECTED) {
       const roomChanged = state.roomCode !== msg.room_code;
       state.roomCode = msg.room_code;
       state.playerId = msg.player_id;
+      state.role = 'player';
       state.harborId = msg.harbor_id;
       state.sessionToken = msg.session_token || state.sessionToken;
       state.room = msg.room;
       state.matchEpoch = msg.room?.match_epoch || 1;
       saveSession(state.roomCode, state.sessionToken);
       els.reconnectBar.classList.add('hidden');
+      updateTopBannerBodyClass();
       els.roomPill.textContent = `房间 ${msg.room_code}`;
       if (roomChanged || msg.room?.status === 'lobby') clearMatchStageState(msg.room);
       if (msg.snapshot) applySnapshot(msg.snapshot);
       else syncMatchBanner(msg.room, { playSound: false });
       renderRoster(msg.room);
+      renderRoomList(state.roomsCache);
+      send({ type: MSG_TYPES.LIST_ROOMS });
+    } else if (msg.type === MSG_TYPES.SPECTATOR_JOINED) {
+      const roomChanged = state.roomCode !== msg.room_code;
+      state.roomCode = msg.room_code;
+      state.playerId = null;
+      state.role = 'spectator';
+      state.sessionToken = null;
+      saveSession(null, null);
+      state.harborId = msg.harbor_id;
+      state.room = msg.room;
+      state.matchEpoch = msg.room?.match_epoch || 1;
+      els.reconnectBar.classList.add('hidden');
+      els.roomPill.textContent = `观战 ${msg.room_code}`;
+      if (roomChanged || msg.room?.status === 'lobby') clearMatchStageState(msg.room);
+      if (msg.snapshot) applySnapshot(msg.snapshot);
+      else syncMatchBanner(msg.room, { playSound: false });
+      renderRoster(msg.room);
+      renderRoomList(state.roomsCache);
       send({ type: MSG_TYPES.LIST_ROOMS });
     } else if (msg.type === MSG_TYPES.ROOM_STATE) {
       if (msg.room_code !== state.roomCode) return;
@@ -291,31 +460,54 @@ function connect() {
     } else if (msg.type === MSG_TYPES.MATCH_ENDED) {
       if (msg.room_code !== state.roomCode) return;
       state.matchEpoch = msg.match_epoch || state.matchEpoch;
+      if (state.room) {
+        state.room.status = 'finished';
+        state.room.winner = msg.winner;
+        state.room.end_reason = msg.end_reason;
+        state.room.scores = msg.scores;
+      }
       if (msg.snapshot) applySnapshot(msg.snapshot);
+      updateTouchDockVisibility();
       syncMatchBanner({ status: 'finished', ...msg }, { playSound: true });
+    } else if (msg.type === MSG_TYPES.LATENCY_UPDATED) {
+      state.latencyMs = Number(msg.latency_ms) || 0;
+      for (const btn of els.latencyBtns) {
+        btn.classList.toggle('active', Number(btn.dataset.latency) === state.latencyMs);
+      }
+      send({ type: MSG_TYPES.PING, client_time_ms: Date.now() });
     } else if (msg.type === MSG_TYPES.PONG) {
-      els.rttPill.textContent = `RTT ${Math.max(0, Date.now() - Number(msg.client_time_ms || Date.now()))} ms`;
+      const rtt = Math.max(0, Date.now() - Number(msg.client_time_ms || Date.now()));
+      updateRttPill(rtt);
     } else if (msg.type === MSG_TYPES.ERROR) {
-      if (msg.code === 'RECONNECT_EXPIRED') {
+      if (msg.code === 'RECONNECT_EXPIRED' || msg.code === 'ROOM_CLOSED') {
         state.sessionToken = null;
         state.roomCode = null;
         state.playerId = null;
+        state.role = 'lobby';
+        state.room = null;
         saveSession(null, null);
         els.reconnectBar.classList.add('hidden');
+        updateTopBannerBodyClass();
         els.roomPill.textContent = '未入房';
         clearMatchStageState(null);
         renderRoster(null);
       }
-      showFeedback(`[${msg.code}] ${msg.message}`);
+      showFeedback(`[${msg.code}] ${msg.message}`, {
+        spectateRoomCode: msg.code === 'ROOM_FULL' ? msg.room_code : null,
+      });
     }
   });
 }
+
+window.addEventListener('resize', updateTouchDockVisibility);
 
 window.addEventListener('keydown', (e) => {
   if (document.activeElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
   if (e.code === 'Space' || e.code === 'KeyE') {
     e.preventDefault();
-    state.pendingPulse = true;
+    if (state.role === 'player' && state.room?.status === 'playing') {
+      state.pendingPulse = true;
+    }
   } else if (e.code === 'KeyG') {
     state.showGhost = !state.showGhost;
     els.ghostBtn.textContent = state.showGhost ? '残影 开' : '残影 关';
@@ -328,13 +520,17 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 
 setInterval(() => {
-  if (!state.roomCode || state.room?.status !== 'playing') return;
+  if (state.role !== 'player' || !state.roomCode || state.room?.status !== 'playing') return;
   let ax = 0;
   let ay = 0;
   if (keys.has('KeyA') || keys.has('ArrowLeft')) ax -= 1;
   if (keys.has('KeyD') || keys.has('ArrowRight')) ax += 1;
   if (keys.has('KeyW') || keys.has('ArrowUp')) ay -= 1;
   if (keys.has('KeyS') || keys.has('ArrowDown')) ay += 1;
+  if (ax === 0 && ay === 0 && (touch.ax !== 0 || touch.ay !== 0)) {
+    ax = touch.ax;
+    ay = touch.ay;
+  }
   const pulse = state.pendingPulse;
   state.pendingPulse = false;
   state.inputSeq += 1;
@@ -347,13 +543,43 @@ function frame(now) {
   renderer.render({
     harborId: state.harborId,
     snapshot: state.snapshot,
-    localPlayerId: state.playerId,
-    predictedLocal: predictor.getPredictedLocal(),
+    localPlayerId: state.role === 'player' ? state.playerId : null,
+    predictedLocal: state.role === 'player' ? predictor.getPredictedLocal() : null,
     interpolatedPlayers: predictor.getInterpolatedPlayers(now),
-    showGhost: state.showGhost,
+    showGhost: state.showGhost && state.role === 'player',
+    spectatorFocusId: state.role === 'spectator' ? state.spectatorFocusId : null,
     nowMs: now,
   });
   requestAnimationFrame(frame);
+}
+
+for (const btn of els.latencyBtns) {
+  btn.addEventListener('click', () => {
+    const val = Number(btn.dataset.latency) || 0;
+    send({ type: MSG_TYPES.SET_LATENCY, latency_ms: val });
+  });
+}
+
+els.spectatorFocusSelect.addEventListener('change', () => {
+  state.spectatorFocusId = els.spectatorFocusSelect.value;
+});
+
+function leaveLocalRoom() {
+  showFeedback('');
+  send({ type: MSG_TYPES.LEAVE_ROOM });
+  state.sessionToken = null;
+  saveSession(null, null);
+  state.roomCode = null;
+  state.playerId = null;
+  state.role = 'lobby';
+  state.room = null;
+  state.spectatorFocusId = '';
+  els.reconnectBar.classList.add('hidden');
+  updateTopBannerBodyClass();
+  clearMatchStageState(null);
+  els.roomPill.textContent = '未入房';
+  renderRoster(null);
+  renderRoomList(state.roomsCache);
 }
 
 els.ghostBtn.addEventListener('click', () => {
@@ -364,16 +590,10 @@ els.muteBtn.addEventListener('click', () => {
   const muted = sfx.toggleMute();
   els.muteBtn.textContent = muted ? '音效 关' : '音效 开';
 });
-els.abortReconnectBtn.addEventListener('click', () => {
-  state.sessionToken = null;
-  saveSession(null, null);
-  els.reconnectBar.classList.add('hidden');
-  state.roomCode = null;
-  state.playerId = null;
-  state.room = null;
-  clearMatchStageState(null);
-  renderRoster(null);
-});
+els.abortReconnectBtn.addEventListener('click', leaveLocalRoom);
+els.leaveRoomBtn.addEventListener('click', leaveLocalRoom);
+els.leaveSpectateBtn.addEventListener('click', leaveLocalRoom);
+
 els.quickBotBtn.addEventListener('click', () => {
   showFeedback('');
   send({
@@ -386,24 +606,70 @@ els.quickBotBtn.addEventListener('click', () => {
 });
 els.createRoomBtn.addEventListener('click', () => {
   showFeedback('');
-  send({ type: MSG_TYPES.CREATE_ROOM, name: els.pilotName.value.trim(), harbor_id: els.harborSelect.value });
+  send({
+    type: MSG_TYPES.CREATE_ROOM,
+    name: els.pilotName.value.trim(),
+    harbor_id: els.harborSelect.value,
+    fill_bots: false,
+    auto_start: false,
+  });
 });
 els.startMatchBtn.addEventListener('click', () => send({ type: MSG_TYPES.START_MATCH }));
 els.rematchBtn.addEventListener('click', () => send({ type: MSG_TYPES.REMATCH }));
+
 els.joinCodeBtn.addEventListener('click', () => {
   showFeedback('');
-  send({ type: MSG_TYPES.JOIN_ROOM, room_code: els.joinCodeInput.value.trim().toUpperCase(), name: els.pilotName.value.trim() });
+  const code = els.joinCodeInput.value.trim().toUpperCase();
+  if (code && state.roomCode === code && state.role === 'player') {
+    showFeedback(`你已在房间 ${code} 中参战`);
+    return;
+  }
+  send({ type: MSG_TYPES.JOIN_ROOM, room_code: code, name: els.pilotName.value.trim() });
 });
-els.leaveRoomBtn.addEventListener('click', () => {
-  send({ type: MSG_TYPES.LEAVE_ROOM });
-  state.sessionToken = null;
-  saveSession(null, null);
-  state.roomCode = null;
-  state.playerId = null;
-  state.room = null;
-  clearMatchStageState(null);
-  els.roomPill.textContent = '未入房';
-  renderRoster(null);
+
+els.spectateCodeBtn.addEventListener('click', () => {
+  showFeedback('');
+  const code = els.joinCodeInput.value.trim().toUpperCase();
+  send({ type: MSG_TYPES.JOIN_SPECTATOR, room_code: code, name: els.pilotName.value.trim() });
+});
+
+// Read-only telemetry getter for deterministic browser E2E verification
+Object.defineProperty(window, '__STARHARBOR_STATE__', {
+  configurable: true,
+  get() {
+    const authMe =
+      state.role === 'player' && state.snapshot?.players
+        ? state.snapshot.players.find((p) => p.player_id === state.playerId) || null
+        : null;
+    return {
+      connected: state.connected,
+      roomCode: state.roomCode,
+      playerId: state.playerId,
+      role: state.role,
+      harborId: state.harborId,
+      status: state.room?.status || 'lobby',
+      matchEpoch: state.matchEpoch,
+      tick: state.snapshot?.tick ?? 0,
+      scores: state.snapshot?.scores || state.room?.scores || { cyan: 0, solar: 0 },
+      timeLeftS: state.snapshot?.time_left_s ?? state.room?.time_left_s ?? 120,
+      rttMs: state.rttMs,
+      latencyMs: state.latencyMs,
+      showGhost: state.showGhost,
+      bannerVisible: !els.matchBanner.classList.contains('hidden'),
+      bannerTitle: els.bannerTitle.textContent,
+      rematchVisible: !els.rematchBtn.classList.contains('hidden'),
+      touchDockVisible: !els.touchDock.classList.contains('hidden'),
+      feedbackText: els.roomFeedback.classList.contains('hidden') ? '' : els.roomFeedback.textContent,
+      victoryPlayedCount: sfx.victoryPlayedCount,
+      predictionErrorPx: predictor.lastErrorPx,
+      predictedPos: predictor.getPredictedLocal(),
+      authPos: authMe ? { x: authMe.x, y: authMe.y, vx: authMe.vx, vy: authMe.vy, pods: authMe.carried_pods } : null,
+      playerCount: state.room?.members?.length ?? 0,
+      botCount: (state.room?.members || []).filter((m) => m.is_bot).length,
+      disconnectedCount: (state.room?.members || []).filter((m) => !m.connected).length,
+      roomsInList: state.roomsCache.map((r) => ({ code: r.room_code, scores: r.scores, players: r.player_count })),
+    };
+  },
 });
 
 connect();
