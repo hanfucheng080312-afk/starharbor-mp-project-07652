@@ -1,6 +1,7 @@
 # 星港调度战（StarHarbor Online）— Node 原生 RFC 6455 WebSocket 4P 权威同步货柜抢运联机工程与 5 阶段 Git 演进包
 
 - **仓库标识**：`starharbor-mp-project-07652`
+- **公开仓库地址**：https://github.com/hanfucheng080312-afk/starharbor-mp-project-07652
 - **对应任务**：ClawHunt `#16664` · `[客户代发] B3 可运行游戏工程·多人联机·专家·#07652`
 - **交付类别**：B3 游戏类评测素材 · **可运行游戏工程（仅收此一类，范围：多人联机，难度：专家）**
 - **同类月度可供量**：**5–8 套 / 月**（专家级多人联机可运行工程；基于本单端到端闭环管线测算，当前实测交付为本单完整 `1` 套，支持按版本与星港场景配对扩展游玩轨迹及试玩评审）
@@ -48,9 +49,9 @@ node server/server.mjs --port 8741
 
 ## 四、逐条对照 4 项验收标准的一键复测命令
 
-> **验收入口提示**：`--check-tags` 与 `audit_manifest.py` 依赖完整 Git 历史与 5 个不可变 Tag。正式验收请使用 **公开 Git 仓库（`git clone --tags <repo_url>`）或离线 Git Bundle（`git clone starharbor-mp-project-07652.bundle review`）**；配套纯源码 `.zip` 不含 `.git` 目录，仅用于无 Git 环境快速试玩。
+> **验收入口提示**：`--check-tags` 与 `audit_manifest.py` 依赖完整 Git 历史与 5 个不可变 Tag。正式验收请使用 **公开 Git 仓库（`git clone --tags https://github.com/hanfucheng080312-afk/starharbor-mp-project-07652.git`）或离线 Git Bundle（`git clone starharbor-mp-project-07652.bundle review`）**；配套纯源码 `.zip` 不含 `.git` 目录，仅用于无 Git 环境快速试玩。
 
-在全新临时目录匿名 `git clone --tags <repo_url> review && cd review` 后执行：
+在全新临时目录匿名 `git clone --tags https://github.com/hanfucheng080312-afk/starharbor-mp-project-07652.git review && cd review` 后执行：
 
 ```bash
 # 1. 标准 1：结构、格式规范、Schema 与全仓 SHA-256 核验

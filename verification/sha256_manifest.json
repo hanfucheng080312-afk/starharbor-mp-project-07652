@@ -6,10 +6,10 @@
     "verification/verification_report.md"
   ],
   "file_count": 45,
-  "tree_sha256": "0ff034cb9a244a6eb8525a25ccba3fb3bcd43eb1aff15daea046f11f6543c8d9",
+  "tree_sha256": "b654b063245dd4de108e54d32ae429876931b172632c1c566a6a804c33162ce1",
   "files": {
     "DELIVERY_SPEC.md": {
-      "sha256": "ce20b6106d7a5b61f89f051ae1701e00f39712e057ec37b4964339cf153a34f2",
+      "sha256": "8f76456fbd8aa7ed1e9d211e99b6f0b74231dfc91dfb346fd41c0d20a4ad29dc",
       "bytes": 12530
     },
     "LICENSE_AND_PROVENANCE.md": {
@@ -17,8 +17,8 @@
       "bytes": 7079
     },
     "README.md": {
-      "sha256": "c72a27cc4d7eeec4bb1bcc32606b69ac3fb5e23deb0150c0cf4b1d6488f18562",
-      "bytes": 7937
+      "sha256": "340b8bf2b3ad6f8821093817275b8cabae6cf657eafd218e7b6186f24feb985f",
+      "bytes": 8154
     },
     "assets/cargo_pod.svg": {
       "sha256": "d7a0ed1999d0ad60a924b51b52258c8feb89a109bde72589b4773b0d27ce72b0",

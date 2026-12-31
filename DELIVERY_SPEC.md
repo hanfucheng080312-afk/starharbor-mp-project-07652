@@ -51,7 +51,7 @@ starharbor-mp-project-07652/
 └── verification/                          # 自动化结构/版本/多客户端并发/合规校验与真浏览器 E2E 证据
     ├── verify_mp_pack.mjs                 # 核心零依赖 Node 验收套件（--check-* / --all）
     ├── audit_manifest.py                  # Python 3 标准库独立交叉审计脚本（SHA-256 / Schema / 脱敏）
-    ├── verify_e2e_browser.mjs             # 随包真无头 Chromium 4 客户端联机、横竖屏与平板触控 E2E 脚本（14 项断言）
+    ├── verify_e2e_browser.mjs             # 随包真无头 Chromium 4 客户端联机、横竖屏与平板触控 E2E 脚本（15 项断言）
     ├── sha256_manifest.json               # 全仓文件 SHA-256 校验清单
     ├── evidence/                          # 真浏览器实跑输出（JSON 报告与原始 PNG 实渲截图）
     └── verification_report.md             # 洁净临时目录匿名 git clone --tags 复测原始日志

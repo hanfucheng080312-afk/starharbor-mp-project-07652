@@ -1,9 +1,9 @@
 # 双环境洁净克隆复测与视觉 QA 回归验收报告（Verification Report）
 
-- **项目仓库**：`starharbor-mp-project-07652` — 星港调度战（StarHarbor Online）
+- **项目仓库**：`starharbor-mp-project-07652` — 星港调度战（StarHarbor Online）（公开仓库：https://github.com/hanfucheng080312-afk/starharbor-mp-project-07652）
 - **对应任务**：ClawHunt `#16664` · `[客户代发] B3 可运行游戏工程·多人联机·专家·#07652`
 - **复测时间（UTC / CST）**：`2026-12-31 05:37:37 UTC`（`2026-12-31 13:37:37 CST`）
-- **核心代码提交（`main` 二次独立复验闭环版）**：`18971c0f6504ecf5cee04fe084979a703d426e75`（完整保留原 5 个不可变历史 Tag `v0.1-dock-protocol` .. `v0.5-release` 纹丝不动）
+- **核心代码提交（`main` 二次独立复验闭环版）**：`18971c0f6504ecf5cee04fe084979a703d426e75`（完整保留原 5 个不可变历史 Tag `v0.1-dock-protocol` .. `v0.5-release` 纹丝不动；发布前仅于文档层填入公开仓库 URL、同步 `DELIVERY_SPEC.md` `15 项断言` 描述并刷新 `sha256_manifest.json`，零运行时与测试代码改动）
 - **运行环境**：`Node.js v24.19.0`（强制 `--no-experimental-detect-module` 严格 ESM 模式）、`Python 3.12.3`、`git 2.43.0`、`Chromium 153.0.8010.12`
 - **复测范围与版本口径**：在全新 `mktemp -d` 临时隔离目录使用含显式 `HEAD` 的 Git Bundle 执行**普通 `git clone`**（不加 `-b main`），按版本分别实测验证：**`main` 浏览器套件 `15/15` 全绿**（含 Node `--all` 5 组与 Python 交叉审计）；**历史标签 `v0.5-release`（`2c7702b`）自带浏览器套件 `11/11` 全绿**（含其自身结构/合规/Python 审计）；**5 个历史标签（`v0.1`–`v0.5`）另行逐版 `git archive` 导出启动实测全绿**。
 
@@ -19,7 +19,7 @@
 | `v0.4-predict-reconnect` | `75e95810a88603fbe2396446e6ae65ce88f12911` | `0.4.0` | `17` | `87583d6c78f6b79a508f9567718c60c640e669306a06d3341dfda5f3c34a3215` | `HTTP 200` + WS `welcome` + `room_joined` PASS |
 | `v0.5-release` | `2c7702b0be987cb3fa41350ea242b8eb140cb168` | `0.5.0` | `18` | `d90958bc8c5c4d9fd06c4c0691671ffb6f01de20cfc7575f668161dbdbfba1e2` | `HTTP 200` + WS `welcome` + `room_joined` PASS |
 
-- **全仓 SHA-256 清单（`main`）**：`45` 个纳入哈希清单文件，`tree_sha256 = 0ff034cb9a244a6eb8525a25ccba3fb3bcd43eb1aff15daea046f11f6543c8d9`（不含自指文件 `verification/sha256_manifest.json` 与本报告 `verification/verification_report.md`，全仓共 `47` 文件）。
+- **全仓 SHA-256 清单（`main` 最终发布态）**：`45` 个纳入哈希清单文件，`tree_sha256 = b654b063245dd4de108e54d32ae429876931b172632c1c566a6a804c33162ce1`（不含自指文件 `verification/sha256_manifest.json` 与本报告 `verification/verification_report.md`，全仓共 `47` 文件；下方代码提交 `18971c0` 洁净复测时的前置文档树指纹为 `0ff034cb9a244a6eb8525a25ccba3fb3bcd43eb1aff15daea046f11f6543c8d9`，发布态仅更新 `README.md` 公开仓库链接与 `DELIVERY_SPEC.md` 15 项断言字样）。
 
 ---
 
