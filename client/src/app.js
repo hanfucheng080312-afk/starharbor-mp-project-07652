@@ -1,32 +1,43 @@
 /**
- * StarHarbor Online (星港调度战) — v0.1 RFC 6455 Multi-Room Lobby Client
+ * StarHarbor Online (星港调度战) — v0.2 30Hz Authoritative Snapshot & Tugboat Control Client
  */
 
-import { MSG_TYPES, TEAM_LABELS } from '/shared/constants.mjs';
+import { MSG_TYPES, TEAM_LABELS, getHarbor } from '/shared/constants.mjs';
+import { StarHarborRenderer } from '/src/renderer.js';
 
 const els = {
   connPill: document.getElementById('connPill'),
   roomPill: document.getElementById('roomPill'),
   rttPill: document.getElementById('rttPill'),
+  scoreCyan: document.getElementById('scoreCyan'),
+  scoreSolar: document.getElementById('scoreSolar'),
+  timerPill: document.getElementById('timerPill'),
   pilotName: document.getElementById('pilotName'),
   harborSelect: document.getElementById('harborSelect'),
   createRoomBtn: document.getElementById('createRoomBtn'),
+  startMatchBtn: document.getElementById('startMatchBtn'),
   leaveRoomBtn: document.getElementById('leaveRoomBtn'),
   joinCodeInput: document.getElementById('joinCodeInput'),
   joinCodeBtn: document.getElementById('joinCodeBtn'),
   roomFeedback: document.getElementById('roomFeedback'),
   roomList: document.getElementById('roomList'),
   rosterBox: document.getElementById('rosterBox'),
-  readyBtn: document.getElementById('readyBtn'),
+  harborTitle: document.getElementById('harborTitle'),
+  tickInfo: document.getElementById('tickInfo'),
+  canvas: document.getElementById('harborCanvas'),
 };
+
+const renderer = new StarHarborRenderer(els.canvas);
+const keys = new Set();
 
 const state = {
   ws: null,
-  connected: false,
   roomCode: null,
   playerId: null,
+  harborId: 'harbor_01_orbital_ring',
   room: null,
-  ready: false,
+  snapshot: null,
+  inputSeq: 0,
 };
 
 function showFeedback(text) {
@@ -45,20 +56,24 @@ function send(obj) {
   }
 }
 
+function formatTimer(sec) {
+  const s = Math.max(0, Math.ceil(Number(sec) || 0));
+  const mm = String(Math.floor(s / 60)).padStart(2, '0');
+  const ss = String(s % 60).padStart(2, '0');
+  return `${mm}:${ss}`;
+}
+
 function renderRoomList(rooms) {
   els.roomList.innerHTML = '';
   if (!rooms || rooms.length === 0) {
-    const p = document.createElement('p');
-    p.className = 'empty-hint';
-    p.textContent = '暂无活跃房间，点击上方「创建调度房间」发起编组。';
-    els.roomList.appendChild(p);
+    els.roomList.innerHTML = '<p class="empty-hint">暂无活跃房间</p>';
     return;
   }
   for (const r of rooms) {
     const card = document.createElement('div');
     card.className = 'room-card';
     const info = document.createElement('div');
-    info.innerHTML = `<strong>${r.room_code}</strong><div class="room-meta">${r.harbor_id} · ${r.player_count}/${r.max_players}人</div>`;
+    info.innerHTML = `<strong>${r.room_code}</strong><div class="room-meta">${getHarbor(r.harbor_id).name} · ${r.player_count}/${r.max_players}人</div>`;
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'btn solar';
@@ -80,20 +95,20 @@ function renderRoomList(rooms) {
 function renderRoster(room) {
   els.rosterBox.innerHTML = '';
   if (!room || !room.members?.length) {
-    els.rosterBox.innerHTML = '<p class="empty-hint">创建或加入房间后，将在此实时显示 2v2 阵营席位与就绪状态。</p>';
-    els.readyBtn.disabled = true;
+    els.rosterBox.innerHTML = '<p class="empty-hint">尚未加入房间</p>';
+    els.startMatchBtn.disabled = true;
     els.leaveRoomBtn.disabled = true;
+    document.body.classList.remove('in-match');
     return;
   }
-  els.readyBtn.disabled = false;
   els.leaveRoomBtn.disabled = false;
+  els.startMatchBtn.disabled = room.status === 'playing';
+  els.harborTitle.textContent = `${getHarbor(room.harbor_id).name} (${room.room_code})`;
+  document.body.classList.toggle('in-match', room.status === 'playing');
   for (const m of room.members) {
     const card = document.createElement('div');
     card.className = `member-card ${m.team}`;
-    const meTag = m.player_id === state.playerId ? '（你）' : '';
-    const hostTag = m.is_host ? ' · 房主' : '';
-    card.innerHTML = `<strong>${m.name}${meTag}</strong><div class="room-meta">${TEAM_LABELS[m.team] || m.team} 槽位 ${m.team_slot + 1}${hostTag} · ${m.ready ? '已就绪' : '待命'}</div>`;
-    if (m.player_id === state.playerId) state.ready = Boolean(m.ready);
+    card.innerHTML = `<strong>${m.name}${m.player_id === state.playerId ? '（你）' : ''}</strong><div class="room-meta">${TEAM_LABELS[m.team]} · 槽位 ${m.team_slot + 1}</div>`;
     els.rosterBox.appendChild(card);
   }
 }
@@ -104,14 +119,12 @@ function connect() {
   state.ws = ws;
 
   ws.addEventListener('open', () => {
-    state.connected = true;
-    els.connPill.textContent = '在线 · RFC 6455';
+    els.connPill.textContent = '在线 · 30Hz';
     els.connPill.className = 'pill ok';
     send({ type: MSG_TYPES.PING, client_time_ms: Date.now() });
   });
 
   ws.addEventListener('close', () => {
-    state.connected = false;
     els.connPill.textContent = '连接断开';
     els.connPill.className = 'pill danger';
   });
@@ -122,52 +135,82 @@ function connect() {
     else if (msg.type === MSG_TYPES.ROOM_JOINED) {
       state.roomCode = msg.room_code;
       state.playerId = msg.player_id;
+      state.harborId = msg.harbor_id;
       state.room = msg.room;
+      state.snapshot = null;
       els.roomPill.textContent = `房间 ${msg.room_code}`;
       renderRoster(msg.room);
       send({ type: MSG_TYPES.LIST_ROOMS });
     } else if (msg.type === MSG_TYPES.ROOM_STATE) {
       state.room = msg;
+      state.harborId = msg.harbor_id;
       renderRoster(msg);
+    } else if (msg.type === MSG_TYPES.MATCH_STARTED) {
+      state.room = msg.room;
+      state.snapshot = msg.snapshot;
+      renderRoster(msg.room);
+    } else if (msg.type === MSG_TYPES.SNAPSHOT) {
+      if (msg.room_code !== state.roomCode) return;
+      state.snapshot = msg;
+      els.scoreCyan.textContent = String(msg.scores?.cyan ?? 0);
+      els.scoreSolar.textContent = String(msg.scores?.solar ?? 0);
+      els.timerPill.textContent = formatTimer(msg.time_left_s);
+      const me = (msg.players || []).find((p) => p.player_id === state.playerId);
+      els.tickInfo.textContent = `Tick ${msg.tick} · 挂载货柜 ${me ? me.carried_pods.length : 0}/3`;
     } else if (msg.type === MSG_TYPES.PONG) {
-      const rtt = Math.max(0, Date.now() - Number(msg.client_time_ms || Date.now()));
-      els.rttPill.textContent = `RTT ${rtt} ms`;
+      els.rttPill.textContent = `RTT ${Math.max(0, Date.now() - Number(msg.client_time_ms || Date.now()))} ms`;
     } else if (msg.type === MSG_TYPES.ERROR) {
       showFeedback(`[${msg.code}] ${msg.message}`);
     }
   });
 }
 
+window.addEventListener('keydown', (e) => {
+  if (document.activeElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+  keys.add(e.code);
+});
+window.addEventListener('keyup', (e) => keys.delete(e.code));
+
+setInterval(() => {
+  if (!state.roomCode || state.room?.status !== 'playing') return;
+  let ax = 0;
+  let ay = 0;
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) ax -= 1;
+  if (keys.has('KeyD') || keys.has('ArrowRight')) ax += 1;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) ay -= 1;
+  if (keys.has('KeyS') || keys.has('ArrowDown')) ay += 1;
+  state.inputSeq += 1;
+  send({ type: MSG_TYPES.PLAYER_INPUT, seq: state.inputSeq, ax, ay, pulse: false });
+}, 33);
+
+function frame(now) {
+  renderer.render({
+    harborId: state.harborId,
+    snapshot: state.snapshot,
+    localPlayerId: state.playerId,
+    nowMs: now,
+  });
+  requestAnimationFrame(frame);
+}
+
 els.createRoomBtn.addEventListener('click', () => {
   showFeedback('');
-  send({
-    type: MSG_TYPES.CREATE_ROOM,
-    name: els.pilotName.value.trim(),
-    harbor_id: els.harborSelect.value,
-  });
+  send({ type: MSG_TYPES.CREATE_ROOM, name: els.pilotName.value.trim(), harbor_id: els.harborSelect.value });
 });
-
+els.startMatchBtn.addEventListener('click', () => send({ type: MSG_TYPES.START_MATCH }));
 els.joinCodeBtn.addEventListener('click', () => {
   showFeedback('');
-  send({
-    type: MSG_TYPES.JOIN_ROOM,
-    room_code: els.joinCodeInput.value.trim().toUpperCase(),
-    name: els.pilotName.value.trim(),
-  });
+  send({ type: MSG_TYPES.JOIN_ROOM, room_code: els.joinCodeInput.value.trim().toUpperCase(), name: els.pilotName.value.trim() });
 });
-
 els.leaveRoomBtn.addEventListener('click', () => {
-  showFeedback('');
   send({ type: MSG_TYPES.LEAVE_ROOM });
   state.roomCode = null;
   state.playerId = null;
   state.room = null;
+  state.snapshot = null;
   els.roomPill.textContent = '未入房';
   renderRoster(null);
 });
 
-els.readyBtn.addEventListener('click', () => {
-  send({ type: MSG_TYPES.SET_READY, ready: !state.ready });
-});
-
 connect();
+requestAnimationFrame(frame);

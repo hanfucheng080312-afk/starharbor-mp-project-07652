@@ -3,7 +3,7 @@
  * Zero external dependencies, strict ES2022 module shared by authoritative server and browser client.
  */
 
-export const PROTOCOL_VERSION = '0.1.0';
+export const PROTOCOL_VERSION = '0.2.0';
 export const PROJECT_ID = 'starharbor-mp-project-07652';
 
 export const TEAMS = Object.freeze({

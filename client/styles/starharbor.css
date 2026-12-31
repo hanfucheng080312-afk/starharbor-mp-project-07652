@@ -50,6 +50,27 @@ body {
 .brand h1 { margin: 0; font-size: 1.06rem; letter-spacing: -0.01em; }
 .subtitle { margin: 2px 0 0; font-size: 0.78rem; color: var(--muted); }
 
+.scoreboard {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 14px;
+  background: #081322;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.88rem;
+}
+.score.cyan { color: var(--cyan); }
+.score.solar { color: var(--solar); }
+.timer {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--panel-alt);
+  font-variant-numeric: tabular-nums;
+}
+.timer.overtime { background: #9f1239; color: #ffe4e6; }
+
 .status-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .pill {
   padding: 4px 10px;
@@ -170,8 +191,34 @@ input::placeholder { color: #8da4be; }
 .member-card.cyan { border-left: 4px solid var(--cyan); }
 .member-card.solar { border-left: 4px solid var(--solar); }
 .empty-hint { color: var(--muted); font-size: 0.82rem; margin: 4px 0; }
+.roster-compact { display: flex; flex-direction: column; gap: 5px; }
+.stage-panel { display: flex; flex-direction: column; gap: 8px; }
+.stage-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.canvas-wrap {
+  position: relative;
+  width: 100%;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: #050c17;
+}
+#harborCanvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1080 / 640;
+}
 
 @media (max-width: 980px) {
   .shell { padding: 8px 10px 18px; }
   .workspace-grid { grid-template-columns: 1fr; gap: 8px; }
+  body.in-match .stage-panel { order: -1; }
 }

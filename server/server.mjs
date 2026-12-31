@@ -53,9 +53,10 @@ function resolveStaticPath(urlPath) {
 export function createStarHarborServer({
   host = '127.0.0.1',
   port = 8741,
+  tickRate = 30,
   heartbeatMs = 20000,
 } = {}) {
-  const lobby = new HarborLobby();
+  const lobby = new HarborLobby({ tickRate });
   const wsServer = new Rfc6455Server({ heartbeatMs });
   wsServer.on('connection', (conn) => lobby.attachConnection(conn));
 
@@ -135,13 +136,15 @@ export function createStarHarborServer({
 }
 
 function parseCliArgs(argv) {
-  const opts = { host: '127.0.0.1', port: 8741 };
+  const opts = { host: '127.0.0.1', port: 8741, tickRate: 30 };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if ((arg === '--port' || arg === '-p') && argv[i + 1] != null) {
       opts.port = Number(argv[++i]);
     } else if (arg === '--host' && argv[i + 1] != null) {
       opts.host = argv[++i];
+    } else if (arg === '--tick-rate' && argv[i + 1] != null) {
+      opts.tickRate = Number(argv[++i]);
     }
   }
   return opts;

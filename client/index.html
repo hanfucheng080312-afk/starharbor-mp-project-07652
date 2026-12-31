@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>星港调度战 · StarHarbor Online (v0.1)</title>
+  <title>星港调度战 · StarHarbor Online (v0.2)</title>
   <link rel="stylesheet" href="/styles/starharbor.css">
 </head>
 <body>
@@ -13,8 +13,13 @@
         <img src="/assets/emblem_cyan.svg" width="34" height="34" alt="蓝航调度">
         <div>
           <h1>星港调度战 · StarHarbor Online</h1>
-          <p class="subtitle">Node 原生 RFC 6455 · 4P 轨道拖船货柜抢运联机工程（v0.1 大厅协议原型）</p>
+          <p class="subtitle">30Hz 权威惯性拖船物理 · 三座轨道货港 · 牵引货柜挂载（v0.2）</p>
         </div>
+      </div>
+      <div class="scoreboard" aria-label="实时比分">
+        <span class="score cyan">蓝航 <strong id="scoreCyan">0</strong></span>
+        <span id="timerPill" class="timer">02:00</span>
+        <span class="score solar"><strong id="scoreSolar">0</strong> 橙翼</span>
       </div>
       <div class="status-pills">
         <span id="connPill" class="pill warn">连接中…</span>
@@ -25,7 +30,7 @@
 
     <main class="workspace-grid">
       <section class="panel control-panel" aria-label="调度大厅控制面板">
-        <h2>调度大厅 · 房间协议</h2>
+        <h2>调度大厅</h2>
         <div class="form-row">
           <label for="pilotName">驾驶员代号</label>
           <input id="pilotName" type="text" maxlength="18" placeholder="输入代号（默认自动生成）">
@@ -39,10 +44,10 @@
           </select>
         </div>
         <div class="btn-row">
-          <button id="createRoomBtn" class="btn primary" type="button">创建调度房间</button>
-          <button id="leaveRoomBtn" class="btn" type="button" disabled>退出房间</button>
+          <button id="createRoomBtn" class="btn primary" type="button">创建房间</button>
+          <button id="startMatchBtn" class="btn solar" type="button" disabled>发令开局</button>
+          <button id="leaveRoomBtn" class="btn" type="button" disabled>退房</button>
         </div>
-
         <div class="form-row" style="margin-top:10px;">
           <label for="joinCodeInput">按房号加入</label>
           <div class="inline-join">
@@ -54,15 +59,18 @@
 
         <h3>活跃轨道房间</h3>
         <div id="roomList" class="room-list"></div>
+
+        <h3>房间成员</h3>
+        <div id="rosterBox" class="roster-compact"></div>
       </section>
 
-      <section class="panel stage-panel" aria-label="房间成员与协议状态">
-        <h2>房间编组（2v2 蓝航调度 vs 橙翼货运）</h2>
-        <div id="rosterBox" class="roster-box">
-          <p class="empty-hint">创建或加入房间后，将在此实时显示 2v2 阵营席位与就绪状态。</p>
+      <section class="panel stage-panel" aria-label="轨道货港实景画布">
+        <div class="stage-meta">
+          <span id="harborTitle">01 环轨一号货港</span>
+          <span id="tickInfo">Tick 0 · 货柜 0/3</span>
         </div>
-        <div class="btn-row" style="margin-top:10px;">
-          <button id="readyBtn" class="btn primary" type="button" disabled>切换就绪状态</button>
+        <div class="canvas-wrap">
+          <canvas id="harborCanvas" width="1080" height="640"></canvas>
         </div>
       </section>
     </main>
