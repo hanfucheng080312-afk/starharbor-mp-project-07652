@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>星港调度战 · StarHarbor Online (v0.2)</title>
+  <title>星港调度战 · StarHarbor Online (v0.3)</title>
   <link rel="stylesheet" href="/styles/starharbor.css">
 </head>
 <body>
@@ -13,7 +13,7 @@
         <img src="/assets/emblem_cyan.svg" width="34" height="34" alt="蓝航调度">
         <div>
           <h1>星港调度战 · StarHarbor Online</h1>
-          <p class="subtitle">30Hz 权威惯性拖船物理 · 三座轨道货港 · 牵引货柜挂载（v0.2）</p>
+          <p class="subtitle">电磁牵引打断 · 泊位入港计分 · 120s 加时赛与 WebAudio 音效（v0.3）</p>
         </div>
       </div>
       <div class="scoreboard" aria-label="实时比分">
@@ -25,6 +25,7 @@
         <span id="connPill" class="pill warn">连接中…</span>
         <span id="roomPill" class="pill">未入房</span>
         <span id="rttPill" class="pill">RTT -- ms</span>
+        <button id="muteBtn" class="btn" type="button" title="切换 WebAudio 音效 (M)">音效 开</button>
       </div>
     </header>
 
@@ -67,10 +68,17 @@
       <section class="panel stage-panel" aria-label="轨道货港实景画布">
         <div class="stage-meta">
           <span id="harborTitle">01 环轨一号货港</span>
-          <span id="tickInfo">Tick 0 · 货柜 0/3</span>
+          <span id="tickInfo">Tick 0 · 货柜 0/3 · 牵引脉冲就绪</span>
         </div>
         <div class="canvas-wrap">
           <canvas id="harborCanvas" width="1080" height="640"></canvas>
+          <div id="matchBanner" class="match-banner hidden" role="dialog" aria-live="polite">
+            <h2 id="bannerTitle">对局结算</h2>
+            <p id="bannerDetail"></p>
+            <div class="btn-row" style="justify-content:center;">
+              <button id="rematchBtn" class="btn primary" type="button">再来一局</button>
+            </div>
+          </div>
         </div>
       </section>
     </main>

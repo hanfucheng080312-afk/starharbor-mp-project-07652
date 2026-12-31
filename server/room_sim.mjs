@@ -1,6 +1,7 @@
 /**
- * StarHarbor Online (星港调度战) — v0.2 Pure-Function 30Hz Authoritative Harbor Simulation Core
- * Zero network dependencies: deterministic tugboat inertial kinematics, 3 orbital harbors & tractor cargo latching.
+ * StarHarbor Online (星港调度战) — v0.3 Pure-Function 30Hz Authoritative Harbor Simulation Core
+ * Adds Tractor Disruptor pulse, adrift cargo physics & magnetic snatch, berth docking scoring,
+ * and 120s zero-drift integer-tick timer with sudden-death overtime settlement.
  */
 
 import {
@@ -13,6 +14,8 @@ import {
 import {
   computeCargoValue,
   computeCargoWeight,
+  pointInRect,
+  stepAdriftPodKinematics,
   stepTugKinematics,
 } from '../shared/physics.mjs';
 
@@ -98,7 +101,8 @@ export function removePlayerFromSim(sim, playerId) {
   }
 }
 
-export function startSimMatch(sim) {
+export function startSimMatch(sim, { incrementEpoch = false } = {}) {
+  if (incrementEpoch) sim.matchEpoch += 1;
   sim.status = 'playing';
   sim.tick = 0;
   sim.ticksLeft = Math.max(30, Math.round(sim.matchDurationS * SIM_CONFIG.TICK_RATE));
@@ -145,10 +149,110 @@ export function applyPlayerInput(sim, playerId, input) {
   tug.input = {
     ax: Number(input.ax ?? input.dx ?? 0),
     ay: Number(input.ay ?? input.dy ?? 0),
-    pulse: Boolean(input.pulse),
+    pulse: Boolean(tug.input.pulse || input.pulse),
     seq: tug.lastInputSeq,
   };
   return true;
+}
+
+function triggerDisruptor(sim, caster) {
+  caster.disruptorCooldown = SIM_CONFIG.DISRUPTOR_COOLDOWN_TICKS;
+  sim.events.push({
+    kind: 'disruptor_pulse',
+    player_id: caster.playerId,
+    team: caster.team,
+    x: caster.x,
+    y: caster.y,
+  });
+
+  // 1. Pull nearby adrift cargo pods sharply toward caster (magnetic snatch)
+  const pullR2 = SIM_CONFIG.DISRUPTOR_PULL_RANGE * SIM_CONFIG.DISRUPTOR_PULL_RANGE;
+  for (const pod of sim.adriftPods) {
+    const dx = caster.x - pod.x;
+    const dy = caster.y - pod.y;
+    const d2 = dx * dx + dy * dy;
+    if (d2 > 1 && d2 <= pullR2) {
+      const dist = Math.sqrt(d2);
+      pod.vx = round2((dx / dist) * 240);
+      pod.vy = round2((dy / dist) * 240);
+    }
+  }
+
+  // 2. Sever enemy tractor tethers & destabilize online enemies within range
+  // Strictly skips disconnected offline tugs during 15s reconnect grace (offline grace immunity).
+  const hitR2 = SIM_CONFIG.DISRUPTOR_RANGE * SIM_CONFIG.DISRUPTOR_RANGE;
+  for (const target of sim.players.values()) {
+    if (target.playerId === caster.playerId || target.team === caster.team) continue;
+    if (!target.connected) continue;
+    const dx = target.x - caster.x;
+    const dy = target.y - caster.y;
+    const d2 = dx * dx + dy * dy;
+    if (d2 > hitR2) continue;
+
+    const dist = Math.max(1, Math.sqrt(d2));
+    const nx = dx / dist;
+    const ny = dy / dist;
+    target.stunTicks = SIM_CONFIG.DISRUPTOR_STUN_TICKS;
+    target.vx = round2(target.vx + nx * SIM_CONFIG.DISRUPTOR_KNOCK_IMPULSE);
+    target.vy = round2(target.vy + ny * SIM_CONFIG.DISRUPTOR_KNOCK_IMPULSE);
+
+    for (const chute of sim.chutes) {
+      if (chute.latchingBy === target.playerId) {
+        chute.latchingBy = null;
+        chute.latchProgress = 0;
+      }
+    }
+    target.latchTargetId = null;
+    target.latchProgress = 0;
+
+    if (target.carriedPods.length > 0) {
+      // Knock loose up to 2 carried pods, preferring high-value core pods first
+      const dropCount = Math.min(2, target.carriedPods.length);
+      const droppedKinds = [];
+      for (let k = 0; k < dropCount; k += 1) {
+        const coreIdx = target.carriedPods.indexOf('core');
+        if (coreIdx >= 0) droppedKinds.push(target.carriedPods.splice(coreIdx, 1)[0]);
+        else droppedKinds.push(target.carriedPods.pop());
+      }
+      for (let idx = 0; idx < droppedKinds.length; idx += 1) {
+        const spread = (idx === 0 ? -0.45 : 0.45) + (sim.rng() - 0.5) * 0.25;
+        const baseAngle = Math.atan2(ny, nx) + spread;
+        const speed = SIM_CONFIG.DISRUPTOR_POD_SCATTER_SPEED + sim.rng() * 35;
+        sim.adriftPods.push({
+          id: `pod_${sim.nextAdriftId++}`,
+          kind: droppedKinds[idx],
+          x: round2(target.x + Math.cos(baseAngle) * 18),
+          y: round2(target.y + Math.sin(baseAngle) * 18),
+          vx: round2(Math.cos(baseAngle) * speed),
+          vy: round2(Math.sin(baseAngle) * speed),
+          ttl: SIM_CONFIG.ADRIFT_LIFETIME_TICKS,
+          victimId: target.playerId,
+          victimGraceTicks: 18,
+        });
+      }
+      sim.events.push({
+        kind: 'pods_knocked',
+        attacker_id: caster.playerId,
+        target_id: target.playerId,
+        dropped_count: droppedKinds.length,
+        dropped_kinds: droppedKinds,
+        x: target.x,
+        y: target.y,
+      });
+    }
+  }
+}
+
+function finalizeMatch(sim, winner, endReason) {
+  sim.status = 'finished';
+  sim.winner = winner;
+  sim.endReason = endReason;
+  sim.events.push({
+    kind: 'match_ended',
+    winner,
+    end_reason: endReason,
+    scores: { cyan: sim.scores.cyan, solar: sim.scores.solar },
+  });
 }
 
 export function stepSim(sim, dt = SIM_CONFIG.DT) {
@@ -169,22 +273,70 @@ export function stepSim(sim, dt = SIM_CONFIG.DT) {
     }
   }
 
-  // 2. Step online tugboat kinematics
+  // 2. Step online tugboat kinematics & Disruptor triggers
   for (const tug of sim.players.values()) {
     if (!tug.connected) {
       tug.vx = 0;
       tug.vy = 0;
       tug.latchTargetId = null;
       tug.latchProgress = 0;
+      tug.input.pulse = false;
       continue;
     }
     if (tug.stunTicks > 0) tug.stunTicks -= 1;
     if (tug.disruptorCooldown > 0) tug.disruptorCooldown -= 1;
-    stepTugKinematics(tug, tug.input, sim.harbor, dt);
+
+    const wantPulse = Boolean(tug.input.pulse);
     tug.input.pulse = false;
+
+    stepTugKinematics(tug, tug.input, sim.harbor, dt);
+
+    if (wantPulse && tug.stunTicks === 0 && tug.disruptorCooldown === 0) {
+      triggerDisruptor(sim, tug);
+    }
   }
 
-  // 3. Tractor beam cargo latching at freight chutes
+  // 3. Step adrift cargo pods & instant magnetic snatch
+  const pickupR2 = SIM_CONFIG.ADRIFT_PICKUP_RANGE * SIM_CONFIG.ADRIFT_PICKUP_RANGE;
+  for (let i = sim.adriftPods.length - 1; i >= 0; i -= 1) {
+    const pod = sim.adriftPods[i];
+    pod.ttl -= 1;
+    if (pod.victimGraceTicks > 0) pod.victimGraceTicks -= 1;
+    if (pod.ttl <= 0) {
+      sim.adriftPods.splice(i, 1);
+      continue;
+    }
+    stepAdriftPodKinematics(pod, sim.harbor, dt);
+
+    let picker = null;
+    let bestD2 = pickupR2;
+    for (const tug of sim.players.values()) {
+      if (!tug.connected || tug.stunTicks > 0) continue;
+      if (tug.carriedPods.length >= SIM_CONFIG.MAX_CARRY_PODS) continue;
+      if (pod.victimGraceTicks > 0 && pod.victimId === tug.playerId) continue;
+      const dx = tug.x - pod.x;
+      const dy = tug.y - pod.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 <= bestD2) {
+        bestD2 = d2;
+        picker = tug;
+      }
+    }
+    if (picker) {
+      picker.carriedPods.push(pod.kind);
+      sim.adriftPods.splice(i, 1);
+      sim.events.push({
+        kind: 'pod_stolen',
+        player_id: picker.playerId,
+        team: picker.team,
+        pod_kind: pod.kind,
+        x: picker.x,
+        y: picker.y,
+      });
+    }
+  }
+
+  // 4. Tractor beam cargo latching at freight chutes
   for (const chute of sim.chutes) {
     if (!chute.available) {
       chute.latchingBy = null;
@@ -244,6 +396,58 @@ export function stepSim(sim, dt = SIM_CONFIG.DT) {
     if (!active) {
       tug.latchTargetId = null;
       tug.latchProgress = 0;
+    }
+  }
+
+  // 5. Berth Docking Scoring (strictly online tugs only)
+  for (const tug of sim.players.values()) {
+    if (!tug.connected || tug.carriedPods.length === 0) continue;
+    const berth = sim.harbor.berths[tug.team];
+    if (berth && pointInRect(tug.x, tug.y, berth)) {
+      const points = computeCargoValue(tug.carriedPods);
+      const podCount = tug.carriedPods.length;
+      tug.carriedPods = [];
+      tug.dockedScore += points;
+      sim.scores[tug.team] += points;
+      sim.events.push({
+        kind: 'berth_docked',
+        player_id: tug.playerId,
+        team: tug.team,
+        points,
+        pod_count: podCount,
+        x: tug.x,
+        y: tug.y,
+        scores: { cyan: sim.scores.cyan, solar: sim.scores.solar },
+      });
+    }
+  }
+
+  // 6. Target score & zero-drift integer-tick overtime / match settlement
+  if (sim.scores.cyan >= sim.targetScore || sim.scores.solar >= sim.targetScore) {
+    if (sim.scores.cyan !== sim.scores.solar) {
+      finalizeMatch(sim, sim.scores.cyan > sim.scores.solar ? TEAMS.CYAN : TEAMS.SOLAR, 'target_score');
+      return sim.events;
+    }
+  }
+
+  if (sim.overtime) {
+    if (sim.scores.cyan !== sim.scores.solar) {
+      finalizeMatch(
+        sim,
+        sim.scores.cyan > sim.scores.solar ? TEAMS.CYAN : TEAMS.SOLAR,
+        'overtime_sudden_death'
+      );
+    }
+    return sim.events;
+  }
+
+  if (sim.ticksLeft > 0) sim.ticksLeft -= 1;
+  if (sim.ticksLeft <= 0) {
+    if (sim.scores.cyan !== sim.scores.solar) {
+      finalizeMatch(sim, sim.scores.cyan > sim.scores.solar ? TEAMS.CYAN : TEAMS.SOLAR, 'time_expired');
+    } else {
+      sim.overtime = true;
+      sim.events.push({ kind: 'overtime_started', tick: sim.tick });
     }
   }
 

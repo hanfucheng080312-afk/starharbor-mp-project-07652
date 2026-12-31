@@ -189,9 +189,31 @@ export class HarborLobby {
         this._stopTickLoop(room);
         return;
       }
+      const prevCyan = room.sim.scores.cyan;
+      const prevSolar = room.sim.scores.solar;
       stepSim(room.sim, SIM_CONFIG.DT);
       const snap = serializeSnapshot(room.sim, { includeEvents: true });
       this._broadcastRoom(room, snap);
+
+      if (room.sim.scores.cyan !== prevCyan || room.sim.scores.solar !== prevSolar) {
+        this.scheduleRoomListBroadcast();
+      }
+
+      if (room.sim.status === 'finished') {
+        this._stopTickLoop(room);
+        this._broadcastRoom(room, {
+          type: MSG_TYPES.MATCH_ENDED,
+          room_code: room.code,
+          harbor_id: room.harborId,
+          match_epoch: room.sim.matchEpoch,
+          winner: room.sim.winner,
+          end_reason: room.sim.endReason,
+          scores: { cyan: room.sim.scores.cyan, solar: room.sim.scores.solar },
+          snapshot: serializeSnapshot(room.sim, { includeEvents: false }),
+        });
+        this._broadcastRoomState(room);
+        this.scheduleRoomListBroadcast();
+      }
     }, intervalMs);
     room.tickTimer.unref();
   }
@@ -405,7 +427,17 @@ export class HarborLobby {
           this._sendError(meta, 'NOT_IN_ROOM', '当前未在房间内');
           return;
         }
-        this._startMatch(room);
+        this._startMatch(room, { incrementEpoch: false });
+        break;
+      }
+
+      case MSG_TYPES.REMATCH: {
+        const room = meta.roomCode ? this.rooms.get(meta.roomCode) : null;
+        if (!room || !meta.playerId) {
+          this._sendError(meta, 'NOT_IN_ROOM', '当前未在房间内');
+          return;
+        }
+        this._startMatch(room, { incrementEpoch: true });
         break;
       }
 
@@ -422,12 +454,12 @@ export class HarborLobby {
         break;
 
       default:
-        this._sendError(meta, 'UNSUPPORTED_IN_V02', `Message ${msg.type} not implemented in protocol ${PROTOCOL_VERSION}`);
+        this._sendError(meta, 'UNSUPPORTED_IN_V03', `Message ${msg.type} not implemented in protocol ${PROTOCOL_VERSION}`);
     }
   }
 
-  _startMatch(room) {
-    startSimMatch(room.sim);
+  _startMatch(room, { incrementEpoch = false } = {}) {
+    startSimMatch(room.sim, { incrementEpoch });
     const roomState = this._serializeRoom(room);
     const snap = serializeSnapshot(room.sim, { includeEvents: false });
     this._broadcastRoom(room, {
