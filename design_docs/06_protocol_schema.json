@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "starharbor-mp-project-07652/protocol-schema/0.1.0",
+  "title": "StarHarbor Online RFC 6455 Protocol Schema (v0.1)",
+  "oneOf": [
+    { "$ref": "#/$defs/hello" },
+    { "$ref": "#/$defs/list_rooms" },
+    { "$ref": "#/$defs/create_room" },
+    { "$ref": "#/$defs/join_room" },
+    { "$ref": "#/$defs/leave_room" },
+    { "$ref": "#/$defs/set_ready" },
+    { "$ref": "#/$defs/ping" },
+    { "$ref": "#/$defs/welcome" },
+    { "$ref": "#/$defs/room_list" },
+    { "$ref": "#/$defs/room_joined" },
+    { "$ref": "#/$defs/room_state" },
+    { "$ref": "#/$defs/pong" },
+    { "$ref": "#/$defs/error" }
+  ],
+  "$defs": {
+    "hello": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": { "const": "hello" },
+        "name": { "type": "string", "maxLength": 18 }
+      }
+    },
+    "list_rooms": {
+      "type": "object",
+      "required": ["type"],
+      "properties": { "type": { "const": "list_rooms" } }
+    },
+    "create_room": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": { "const": "create_room" },
+        "name": { "type": "string" },
+        "harbor_id": { "type": "string" },
+        "preferred_team": { "enum": ["cyan", "solar"] }
+      }
+    },
+    "join_room": {
+      "type": "object",
+      "required": ["type", "room_code"],
+      "properties": {
+        "type": { "const": "join_room" },
+        "room_code": { "type": "string" },
+        "name": { "type": "string" },
+        "preferred_team": { "enum": ["cyan", "solar"] }
+      }
+    },
+    "leave_room": {
+      "type": "object",
+      "required": ["type"],
+      "properties": { "type": { "const": "leave_room" } }
+    },
+    "set_ready": {
+      "type": "object",
+      "required": ["type", "ready"],
+      "properties": {
+        "type": { "const": "set_ready" },
+        "ready": { "type": "boolean" }
+      }
+    },
+    "ping": {
+      "type": "object",
+      "required": ["type", "client_time_ms"],
+      "properties": {
+        "type": { "const": "ping" },
+        "client_time_ms": { "type": "number" }
+      }
+    },
+    "welcome": {
+      "type": "object",
+      "required": ["type", "protocol_version", "client_id", "harbors"],
+      "properties": {
+        "type": { "const": "welcome" },
+        "protocol_version": { "type": "string" },
+        "client_id": { "type": "string" },
+        "harbors": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "room_list": {
+      "type": "object",
+      "required": ["type", "rooms"],
+      "properties": {
+        "type": { "const": "room_list" },
+        "rooms": { "type": "array" }
+      }
+    },
+    "room_joined": {
+      "type": "object",
+      "required": ["type", "room_code", "player_id", "team", "harbor_id"],
+      "properties": {
+        "type": { "const": "room_joined" },
+        "room_code": { "type": "string" },
+        "player_id": { "type": "string" },
+        "team": { "enum": ["cyan", "solar"] },
+        "harbor_id": { "type": "string" }
+      }
+    },
+    "room_state": {
+      "type": "object",
+      "required": ["type", "room_code", "harbor_id", "status", "members"],
+      "properties": {
+        "type": { "const": "room_state" },
+        "room_code": { "type": "string" },
+        "harbor_id": { "type": "string" },
+        "status": { "enum": ["lobby", "playing", "finished"] },
+        "members": { "type": "array" }
+      }
+    },
+    "pong": {
+      "type": "object",
+      "required": ["type", "client_time_ms", "server_time_ms"],
+      "properties": {
+        "type": { "const": "pong" },
+        "client_time_ms": { "type": "number" },
+        "server_time_ms": { "type": "number" }
+      }
+    },
+    "error": {
+      "type": "object",
+      "required": ["type", "code", "message"],
+      "properties": {
+        "type": { "const": "error" },
+        "code": { "type": "string" },
+        "message": { "type": "string" }
+      }
+    }
+  }
+}

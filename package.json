@@ -1,0 +1,21 @@
+{
+  "name": "starharbor-mp-project-07652",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "星港调度战 (StarHarbor Online) — Zero-dependency Node RFC 6455 WebSocket 4P authoritative multiplayer cargo-tug engineering benchmark package",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node server/server.mjs --port 8741",
+    "verify": "node --no-experimental-detect-module verification/verify_mp_pack.mjs --all",
+    "verify:structure": "node --no-experimental-detect-module verification/verify_mp_pack.mjs --check-structure",
+    "verify:tags": "node --no-experimental-detect-module verification/verify_mp_pack.mjs --check-tags --check-runnable",
+    "verify:mp": "node --no-experimental-detect-module verification/verify_mp_pack.mjs --check-multiplayer",
+    "verify:supply": "node --no-experimental-detect-module verification/verify_mp_pack.mjs --check-supply",
+    "verify:compliance": "node --no-experimental-detect-module verification/verify_mp_pack.mjs --check-compliance",
+    "verify:browser": "node --no-experimental-detect-module verification/verify_e2e_browser.mjs"
+  },
+  "license": "MIT"
+}

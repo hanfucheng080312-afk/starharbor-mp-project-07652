@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>星港调度战 · StarHarbor Online (v0.1)</title>
+  <link rel="stylesheet" href="/styles/starharbor.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <img src="/assets/emblem_cyan.svg" width="34" height="34" alt="蓝航调度">
+        <div>
+          <h1>星港调度战 · StarHarbor Online</h1>
+          <p class="subtitle">Node 原生 RFC 6455 · 4P 轨道拖船货柜抢运联机工程（v0.1 大厅协议原型）</p>
+        </div>
+      </div>
+      <div class="status-pills">
+        <span id="connPill" class="pill warn">连接中…</span>
+        <span id="roomPill" class="pill">未入房</span>
+        <span id="rttPill" class="pill">RTT -- ms</span>
+      </div>
+    </header>
+
+    <main class="workspace-grid">
+      <section class="panel control-panel" aria-label="调度大厅控制面板">
+        <h2>调度大厅 · 房间协议</h2>
+        <div class="form-row">
+          <label for="pilotName">驾驶员代号</label>
+          <input id="pilotName" type="text" maxlength="18" placeholder="输入代号（默认自动生成）">
+        </div>
+        <div class="form-row">
+          <label for="harborSelect">轨道货港地图</label>
+          <select id="harborSelect">
+            <option value="harbor_01_orbital_ring">01 环轨一号货港 · Orbital Ring</option>
+            <option value="harbor_02_slipstream_bay">02 滑流双闸中转站 · Slipstream Bay</option>
+            <option value="harbor_03_reactor_drydock">03 聚变船坞干船台 · Reactor Drydock</option>
+          </select>
+        </div>
+        <div class="btn-row">
+          <button id="createRoomBtn" class="btn primary" type="button">创建调度房间</button>
+          <button id="leaveRoomBtn" class="btn" type="button" disabled>退出房间</button>
+        </div>
+
+        <div class="form-row" style="margin-top:10px;">
+          <label for="joinCodeInput">按房号加入</label>
+          <div class="inline-join">
+            <input id="joinCodeInput" type="text" maxlength="8" placeholder="6位房号">
+            <button id="joinCodeBtn" class="btn solar" type="button">参战</button>
+          </div>
+        </div>
+        <div id="roomFeedback" class="feedback-banner hidden" role="status" aria-live="polite"></div>
+
+        <h3>活跃轨道房间</h3>
+        <div id="roomList" class="room-list"></div>
+      </section>
+
+      <section class="panel stage-panel" aria-label="房间成员与协议状态">
+        <h2>房间编组（2v2 蓝航调度 vs 橙翼货运）</h2>
+        <div id="rosterBox" class="roster-box">
+          <p class="empty-hint">创建或加入房间后，将在此实时显示 2v2 阵营席位与就绪状态。</p>
+        </div>
+        <div class="btn-row" style="margin-top:10px;">
+          <button id="readyBtn" class="btn primary" type="button" disabled>切换就绪状态</button>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="/src/app.js"></script>
+</body>
+</html>
