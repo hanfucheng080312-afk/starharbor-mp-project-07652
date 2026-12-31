@@ -51,6 +51,7 @@ const els = {
   touchStick: document.getElementById('touchStick'),
   touchPuck: document.getElementById('touchPuck'),
   touchPulseBtn: document.getElementById('touchPulseBtn'),
+  controlsHint: document.getElementById('controlsHint'),
   latencyBtns: [...document.querySelectorAll('.latency-btn')],
 };
 
@@ -118,6 +119,34 @@ function updateTopBannerBodyClass() {
   const hasBanner =
     !els.reconnectBar.classList.contains('hidden') || !els.spectatorBar.classList.contains('hidden');
   document.body.classList.toggle('has-top-banner', hasBanner);
+}
+
+function setReconnectBanner(visible, text = '') {
+  els.reconnectBar.classList.toggle('hidden', !visible);
+  if (visible) {
+    if (text) els.reconnectText.textContent = text;
+    els.connPill.textContent = '重连中…';
+    els.connPill.className = 'pill danger';
+    els.rttPill.textContent = 'RTT -- ms';
+    els.rttPill.className = 'pill warn';
+  }
+  updateTopBannerBodyClass();
+}
+
+function updateControlsHint() {
+  if (!els.controlsHint) return;
+  if (state.role === 'spectator') {
+    els.controlsHint.innerHTML =
+      '<span><strong>只读观战</strong> 禁止驾驶指令</span>' +
+      '<span><strong>聚焦下拉</strong> 追踪指定拖船</span>' +
+      '<span><strong>M</strong> 音效静音</span>';
+  } else {
+    els.controlsHint.innerHTML =
+      '<span><strong>WASD / 方向键</strong> 惯性推进</span>' +
+      '<span><strong>Space / E</strong> 牵引打断与磁吸抢柜</span>' +
+      '<span><strong>G</strong> 权威残影对比</span>' +
+      '<span><strong>M</strong> 音效静音</span>';
+  }
 }
 
 function updateTouchDockVisibility() {
@@ -250,7 +279,15 @@ function renderRoomList(rooms) {
     card.className = 'room-card';
     const info = document.createElement('div');
     const statusText = r.status === 'playing' ? '对战中' : r.status === 'finished' ? '已结算' : '等待中';
-    info.innerHTML = `<strong>${r.room_code}</strong><div class="room-meta">${getHarbor(r.harbor_id).name} · ${statusText} · ${r.player_count}/${r.max_players}人 · 观战${r.spectator_count || 0} · ${r.scores.cyan}:${r.scores.solar}</div>`;
+    info.innerHTML =
+      `<strong>${r.room_code}</strong>` +
+      `<div class="room-meta">` +
+      `<span class="meta-chip">${getHarbor(r.harbor_id).name}</span>` +
+      `<span class="meta-chip">${statusText}</span>` +
+      `<span class="meta-chip">${r.player_count}/${r.max_players}人</span>` +
+      `<span class="meta-chip">观战 ${r.spectator_count || 0}</span>` +
+      `<span class="meta-chip">${r.scores.cyan}:${r.scores.solar}</span>` +
+      `</div>`;
 
     const actions = document.createElement('div');
     actions.className = 'btn-row';
@@ -293,8 +330,9 @@ function renderRoomList(rooms) {
 
 function renderRoster(room) {
   els.rosterBox.innerHTML = '';
+  updateControlsHint();
   if (!room || !room.members?.length) {
-    els.rosterBox.innerHTML = '<p class="empty-hint">尚未加入房间</p>';
+    els.rosterBox.innerHTML = '<p class="empty-hint">创建或加入房间后显示 2v2 席位</p>';
     els.startMatchBtn.disabled = true;
     els.leaveRoomBtn.disabled = true;
     document.body.classList.remove('in-match');
@@ -369,9 +407,7 @@ function connect() {
     }
     const saved = loadSession();
     if (saved?.sessionToken) {
-      els.reconnectBar.classList.remove('hidden');
-      els.reconnectText.textContent = `正在凭会话令牌恢复房间 ${saved.roomCode}…`;
-      updateTopBannerBodyClass();
+      setReconnectBanner(true, `正在凭会话令牌恢复房间 ${saved.roomCode}…`);
       send({ type: MSG_TYPES.RECONNECT, session_token: saved.sessionToken, room_code: saved.roomCode });
     }
     if (state.pingTimer) clearInterval(state.pingTimer);
@@ -391,9 +427,7 @@ function connect() {
       state.pingTimer = null;
     }
     if (state.sessionToken && state.role === 'player') {
-      els.reconnectBar.classList.remove('hidden');
-      els.reconnectText.textContent = '连接中断，正在 15 秒宽限期内自动重连…';
-      updateTopBannerBodyClass();
+      setReconnectBanner(true, '连接中断，正在 15 秒宽限期内自动重连…');
       if (state.reconnectTimer) clearTimeout(state.reconnectTimer);
       state.reconnectTimer = setTimeout(() => connect(), 800);
     }
@@ -413,8 +447,9 @@ function connect() {
       state.room = msg.room;
       state.matchEpoch = msg.room?.match_epoch || 1;
       saveSession(state.roomCode, state.sessionToken);
-      els.reconnectBar.classList.add('hidden');
-      updateTopBannerBodyClass();
+      setReconnectBanner(false);
+      els.connPill.textContent = '在线 · 30Hz';
+      els.connPill.className = 'pill ok';
       els.roomPill.textContent = `房间 ${msg.room_code}`;
       if (roomChanged || msg.room?.status === 'lobby') clearMatchStageState(msg.room);
       if (msg.snapshot) applySnapshot(msg.snapshot);
@@ -433,6 +468,8 @@ function connect() {
       state.room = msg.room;
       state.matchEpoch = msg.room?.match_epoch || 1;
       els.reconnectBar.classList.add('hidden');
+      els.connPill.textContent = '在线 · 30Hz';
+      els.connPill.className = 'pill ok';
       els.roomPill.textContent = `观战 ${msg.room_code}`;
       if (roomChanged || msg.room?.status === 'lobby') clearMatchStageState(msg.room);
       if (msg.snapshot) applySnapshot(msg.snapshot);

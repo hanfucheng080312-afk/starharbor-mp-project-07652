@@ -1,0 +1,108 @@
+{
+  "project_id": "starharbor-mp-project-07652",
+  "chromium_version": "153.0.8010.12",
+  "executed_at_utc": "2026-12-31T04:28:45.037Z",
+  "assertions_passed": "11/11",
+  "console_errors": [],
+  "page_errors": [],
+  "external_requests": [],
+  "assertions": [
+    {
+      "id": "E2E-02",
+      "pass": true,
+      "detail": "desktop_1440 overflowX=0 primary=5.93:1 solar=7.31:1"
+    },
+    {
+      "id": "E2E-03",
+      "pass": true,
+      "detail": "feedback=\"[ROOM_NOT_FOUND] 未找到房间 NOHERE\""
+    },
+    {
+      "id": "E2E-04",
+      "pass": true,
+      "detail": "room=668EQ3 movedDx=68.3 showGhost=true players=4"
+    },
+    {
+      "id": "E2E-05",
+      "pass": true,
+      "detail": "latencyMs=150 rttMs=161 pill=\"pill danger\""
+    },
+    {
+      "id": "E2E-06",
+      "pass": true,
+      "detail": "spectatorBarVisible=true room=668EQ3"
+    },
+    {
+      "id": "E2E-07",
+      "pass": true,
+      "detail": "authenticSocketDropAutoReconnected=true tick=139"
+    },
+    {
+      "id": "E2E-10",
+      "pass": true,
+      "detail": "liveVictorySfx=1 reloadSfx=0 specRematchHidden=true rematchClearedAll=true"
+    },
+    {
+      "id": "E2E-08",
+      "pass": true,
+      "detail": "switchedClean tick=0 harbor=harbor_03_reactor_drydock"
+    },
+    {
+      "id": "E2E-09-390x844",
+      "pass": true,
+      "detail": "lobbyOverflow=0 quickBtnB=319 matchOverflow=0 touchDock=true dockB=529"
+    },
+    {
+      "id": "E2E-09-360x800",
+      "pass": true,
+      "detail": "lobbyOverflow=0 quickBtnB=319 matchOverflow=0 touchDock=true dockB=511"
+    },
+    {
+      "id": "E2E-01",
+      "pass": true,
+      "detail": "consoleErr=0 pageErr=0 externalReq=0"
+    }
+  ],
+  "screenshots": [
+    {
+      "file": "verification/evidence/screenshots/01_lobby_desktop_1440.png",
+      "bytes": 343935,
+      "sha256": "07e1ead7f6e7568572a51ad550cba5cb03a246a69d14dec5ba85721ffbfada8b"
+    },
+    {
+      "file": "verification/evidence/screenshots/07_ui_error_feedback_1440.png",
+      "bytes": 344020,
+      "sha256": "58f23225f71fe076ca8f383698b7574ae2192691c1a4e0ba512a5de5e995991e"
+    },
+    {
+      "file": "verification/evidence/screenshots/02_match_4p_ghost_active.png",
+      "bytes": 362517,
+      "sha256": "2be77fcd4a7f8ef65f7f10f38f7623378db803ecd7820da0b6e824637b4b15c5"
+    },
+    {
+      "file": "verification/evidence/screenshots/03_latency_150ms_rtt.png",
+      "bytes": 356959,
+      "sha256": "46128dff4b77cdc7f14e04849942b0f9e125963832e647c50f9959639426c2d3"
+    },
+    {
+      "file": "verification/evidence/screenshots/04_spectator_mode_1280.png",
+      "bytes": 319477,
+      "sha256": "b20794bc70f78581b52737c8b8a4a8255c8711a03716d92bec2093b25eac7d86"
+    },
+    {
+      "file": "verification/evidence/screenshots/05_reconnect_banner.png",
+      "bytes": 323994,
+      "sha256": "3861ac63dd2a017a5d451281b9bec437bc91d5bea092de3c4b75be6e0f1e727d"
+    },
+    {
+      "file": "verification/evidence/screenshots/08_mobile_lobby_390x844.png",
+      "bytes": 119819,
+      "sha256": "81eca70591a096f554cb6330248fb925de174348342e58cebd8d6d881baf15e6"
+    },
+    {
+      "file": "verification/evidence/screenshots/06_mobile_390x844.png",
+      "bytes": 128168,
+      "sha256": "a92eaea070ec5e1aa9ba576ab9fd46a1a1ea28cab9a8716b1888ff8393a31bd0"
+    }
+  ]
+}

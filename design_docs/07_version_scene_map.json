@@ -89,7 +89,7 @@
     {
       "tag": "v0.5-release",
       "protocol_version": "0.5.0",
-      "commit_sha": "PENDING_TAG_ANCHOR",
+      "commit_sha": "2c7702b0be987cb3fa41350ea242b8eb140cb168",
       "code_file_count": 18,
       "code_tree_sha256": "d90958bc8c5c4d9fd06c4c0691671ffb6f01de20cfc7575f668161dbdbfba1e2",
       "supported_harbors": [

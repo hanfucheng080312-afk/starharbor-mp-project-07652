@@ -45,29 +45,32 @@ export class StarHarborRenderer {
       } else if (ev.kind === 'berth_docked') {
         this.floatTexts.push({
           x: ev.x,
-          y: ev.y - 16,
+          y: ev.y - SIM_CONFIG.TUG_RADIUS - 44,
           text: `+${ev.points} 入港!`,
           color: ev.team === TEAMS.CYAN ? '#7dd3fc' : '#fde68a',
+          border: ev.team === TEAMS.CYAN ? '#38bdf8' : '#fbbf24',
           age: 0,
           ttl: 44,
         });
       } else if (ev.kind === 'pods_knocked') {
         this.floatTexts.push({
           x: ev.x,
-          y: ev.y - 14,
+          y: ev.y - SIM_CONFIG.TUG_RADIUS - 46,
           text: `牵引切断 -${ev.dropped_count}`,
-          color: '#fca5a5',
+          color: '#fecaca',
+          border: '#f87171',
           age: 0,
-          ttl: 38,
+          ttl: 40,
         });
       } else if (ev.kind === 'pod_stolen') {
         this.floatTexts.push({
           x: ev.x,
-          y: ev.y - 14,
+          y: ev.y - SIM_CONFIG.TUG_RADIUS - 44,
           text: ev.pod_kind === 'core' ? '拦截核心 +2!' : '回收货柜',
-          color: '#34d399',
+          color: '#a7f3d0',
+          border: '#34d399',
           age: 0,
-          ttl: 34,
+          ttl: 36,
         });
       }
     }
@@ -87,6 +90,8 @@ export class StarHarborRenderer {
     const W = SIM_CONFIG.WORLD_WIDTH;
     const H = SIM_CONFIG.WORLD_HEIGHT;
     const harbor = getHarbor(harborId || snapshot?.harbor_id);
+    const cssWidth = this.canvas?.getBoundingClientRect?.().width || this.canvas?.clientWidth || W;
+    const labelScale = Math.max(1, Math.min(2.25, 860 / Math.max(300, cssWidth)));
 
     ctx.save();
     // 1. Deep orbital harbor backdrop
@@ -135,8 +140,8 @@ export class StarHarborRenderer {
     }
 
     // 3. Team Orbital Berth Bays
-    this._drawBerthBay(ctx, harbor.berths.cyan, TEAMS.CYAN, '蓝航泊位');
-    this._drawBerthBay(ctx, harbor.berths.solar, TEAMS.SOLAR, '橙翼泊位');
+    this._drawBerthBay(ctx, harbor.berths.cyan, TEAMS.CYAN, '蓝航泊位', labelScale);
+    this._drawBerthBay(ctx, harbor.berths.solar, TEAMS.SOLAR, '橙翼泊位', labelScale);
 
     // 4. Bulkheads & Drydock Gantries
     for (const wall of harbor.bulkheads) {
@@ -187,7 +192,7 @@ export class StarHarborRenderer {
     const authById = new Map((snapshot?.players || []).map((p) => [p.player_id, p]));
 
     if (showGhost && localPlayerId && authById.has(localPlayerId)) {
-      this._drawAuthGhost(ctx, authById.get(localPlayerId));
+      this._drawAuthGhost(ctx, authById.get(localPlayerId), labelScale);
     }
 
     for (const p of players) {
@@ -197,11 +202,13 @@ export class StarHarborRenderer {
         isLocal,
         isFocused: Boolean(spectatorFocusId && spectatorFocusId === p.player_id),
         chutes,
+        labelScale,
         nowMs,
       });
     }
 
-    // 9. Floating score/intercept popups
+    // 9. Floating score/intercept popups (capsule pill + anti-collision vertical offset above nameplates)
+    const placedPopups = [];
     for (let i = this.floatTexts.length - 1; i >= 0; i -= 1) {
       const ft = this.floatTexts[i];
       ft.age += 1;
@@ -209,33 +216,52 @@ export class StarHarborRenderer {
         this.floatTexts.splice(i, 1);
         continue;
       }
-      const alpha = Math.min(1, (ft.ttl - ft.age) / 16);
+      const alpha = Math.min(1, (ft.ttl - ft.age) / 14);
+      const fontPx = Math.round(14 * Math.min(1.65, labelScale));
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.font = '700 15px system-ui, sans-serif';
+      ctx.font = `800 ${fontPx}px system-ui, sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#040a14';
-      ctx.fillText(ft.text, ft.x + 1, ft.y - ft.age * 0.7 + 1);
+      ctx.textBaseline = 'middle';
+      let py = Math.max(24, ft.y - ft.age * 0.85);
+      for (const prev of placedPopups) {
+        if (Math.abs(prev.x - ft.x) < 110 && Math.abs(prev.y - py) < fontPx + 12) {
+          py = Math.max(22, prev.y - (fontPx + 14));
+        }
+      }
+      placedPopups.push({ x: ft.x, y: py });
+      const tw = ctx.measureText(ft.text).width;
+      const padX = 9;
+      const boxH = fontPx + 10;
+      ctx.fillStyle = 'rgba(6, 13, 26, 0.92)';
+      ctx.strokeStyle = ft.border || ft.color;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.roundRect(ft.x - tw / 2 - padX, py - boxH / 2, tw + padX * 2, boxH, 7);
+      ctx.fill();
+      ctx.stroke();
       ctx.fillStyle = ft.color;
-      ctx.fillText(ft.text, ft.x, ft.y - ft.age * 0.7);
+      ctx.fillText(ft.text, ft.x, py + 0.5);
       ctx.restore();
     }
 
-    // Lobby / idle watermark if no active match snapshot
+    // Lobby / idle watermark if no active match snapshot (high-opacity card so central chute never bleeds through)
     if (!snapshot || snapshot.status === 'lobby') {
       ctx.save();
-      ctx.fillStyle = 'rgba(7, 16, 29, 0.56)';
-      ctx.fillRect(W / 2 - 220, H / 2 - 42, 440, 84);
+      ctx.fillStyle = 'rgba(7, 16, 29, 0.94)';
       ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(W / 2 - 220, H / 2 - 42, 440, 84);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(W / 2 - 245, H / 2 - 48, 490, 96, 12);
+      ctx.fill();
+      ctx.stroke();
       ctx.fillStyle = '#f8fafc';
-      ctx.font = '700 18px system-ui, sans-serif';
+      ctx.font = '800 19px system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(`${harbor.name} · 等待调度发令`, W / 2, H / 2 - 6);
+      ctx.fillText(`${harbor.name} · 等待调度发令`, W / 2, H / 2 - 8);
       ctx.fillStyle = '#bae6fd';
-      ctx.font = '500 13px system-ui, sans-serif';
-      ctx.fillText('WASD 惯性推进 · Space/E 牵引打断脉冲 · 拖运货柜返回己方泊位', W / 2, H / 2 + 20);
+      ctx.font = '600 13.5px system-ui, sans-serif';
+      ctx.fillText('WASD 惯性推进 · Space/E 牵引打断脉冲 · 拖运货柜返回己方泊位', W / 2, H / 2 + 22);
       ctx.restore();
     }
 
@@ -287,10 +313,10 @@ export class StarHarborRenderer {
     ctx.restore();
   }
 
-  _drawBerthBay(ctx, rect, team, label) {
+  _drawBerthBay(ctx, rect, team, label, labelScale = 1) {
     const isCyan = team === TEAMS.CYAN;
     ctx.save();
-    ctx.fillStyle = isCyan ? 'rgba(14, 165, 233, 0.16)' : 'rgba(249, 115, 22, 0.16)';
+    ctx.fillStyle = isCyan ? 'rgba(14, 165, 233, 0.18)' : 'rgba(249, 115, 22, 0.18)';
     ctx.strokeStyle = isCyan ? '#38bdf8' : '#fb923c';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
@@ -304,15 +330,26 @@ export class StarHarborRenderer {
     ctx.strokeRect(rect.x + 8, rect.y + 8, rect.w - 16, rect.h - 16);
     ctx.setLineDash([]);
 
-    ctx.save();
-    ctx.translate(rect.x + rect.w / 2, rect.y + rect.h / 2);
-    ctx.rotate(isCyan ? -Math.PI / 2 : Math.PI / 2);
-    ctx.fillStyle = isCyan ? '#bae6fd' : '#fed7aa';
-    ctx.font = '700 13px system-ui, sans-serif';
+    // Upright vertically-stacked Chinese berth signage with screen-space floor compensation
+    const chars = [...label];
+    const fontPx = Math.round(15 * Math.min(1.55, labelScale));
+    const stepY = fontPx + 5;
+    const totalH = chars.length * stepY;
+    const cx = rect.x + rect.w / 2;
+    const startY = rect.y + rect.h / 2 - totalH / 2 + stepY / 2;
+    const pillW = Math.min(rect.w - 14, fontPx + 18);
+    ctx.fillStyle = 'rgba(5, 12, 24, 0.78)';
+    ctx.beginPath();
+    ctx.roundRect(cx - pillW / 2, rect.y + rect.h / 2 - totalH / 2 - 8, pillW, totalH + 16, 8);
+    ctx.fill();
+
+    ctx.fillStyle = isCyan ? '#e0f2fe' : '#ffedd5';
+    ctx.font = `800 ${fontPx}px system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label, 0, 0);
-    ctx.restore();
+    for (let i = 0; i < chars.length; i += 1) {
+      ctx.fillText(chars[i], cx, startY + i * stepY);
+    }
     ctx.restore();
   }
 
@@ -396,27 +433,35 @@ export class StarHarborRenderer {
     ctx.restore();
   }
 
-  _drawAuthGhost(ctx, auth) {
+  _drawAuthGhost(ctx, auth, labelScale = 1) {
     ctx.save();
     ctx.translate(auth.x, auth.y);
-    ctx.setLineDash([4, 4]);
+    ctx.setLineDash([5, 4]);
     ctx.strokeStyle = '#34d399';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.arc(0, 0, SIM_CONFIG.TUG_RADIUS + 3, 0, Math.PI * 2);
+    ctx.arc(0, 0, SIM_CONFIG.TUG_RADIUS + 5, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = '#34d399';
-    ctx.font = '700 10px ui-monospace, monospace';
+    const fontPx = Math.round(11 * Math.min(1.5, labelScale));
+    ctx.font = `800 ${fontPx}px ui-monospace, monospace`;
     ctx.textAlign = 'center';
-    ctx.fillText('AUTH', 0, -SIM_CONFIG.TUG_RADIUS - 7);
+    ctx.textBaseline = 'middle';
+    const tagY = SIM_CONFIG.TUG_RADIUS + 14;
+    ctx.fillStyle = 'rgba(4, 18, 16, 0.88)';
+    ctx.beginPath();
+    ctx.roundRect(-22, tagY - fontPx / 2 - 3, 44, fontPx + 6, 4);
+    ctx.fill();
+    ctx.fillStyle = '#6ee7b7';
+    ctx.fillText('AUTH', 0, tagY);
     ctx.restore();
   }
 
-  _drawTugboat(ctx, tug, { isLocal, isFocused, chutes, nowMs }) {
+  _drawTugboat(ctx, tug, { isLocal, isFocused, chutes, labelScale = 1, nowMs }) {
     const isCyan = tug.team === TEAMS.CYAN;
     const heading = Number.isFinite(tug.heading) ? tug.heading : (isCyan ? 0 : Math.PI);
     const speed = Math.hypot(tug.vx || 0, tug.vy || 0);
+    const podScale = Math.min(1.35, 0.88 + 0.16 * labelScale);
 
     // 1. Active tractor beam to freight chute
     if (tug.latch_target_id) {
@@ -456,7 +501,7 @@ export class StarHarborRenderer {
         ctx.lineTo(px, py);
         ctx.stroke();
         ctx.restore();
-        this._drawCargoPod(ctx, px, py, pods[i], 0.86, nowMs);
+        this._drawCargoPod(ctx, px, py, pods[i], podScale, nowMs);
         prevX = px;
         prevY = py;
       }
@@ -489,17 +534,29 @@ export class StarHarborRenderer {
     ctx.save();
     ctx.rotate(heading);
 
-    // Thruster flame plume when moving
-    if (speed > 20 && tug.connected) {
-      const plumeLen = Math.min(22, 6 + speed * 0.065) + Math.sin(nowMs * 0.04) * 2.5;
-      ctx.fillStyle = isCyan ? 'rgba(56, 189, 248, 0.78)' : 'rgba(251, 146, 60, 0.82)';
+    // Dual-layer ion thruster flame plumes when moving
+    if (speed > 8 && tug.connected) {
+      const flicker = Math.sin(nowMs * 0.045) * 3.5;
+      const outerLen = Math.min(34, 12 + speed * 0.095) + flicker;
+      const innerLen = outerLen * 0.58;
+      ctx.fillStyle = isCyan ? 'rgba(56, 189, 248, 0.88)' : 'rgba(251, 146, 60, 0.90)';
       ctx.beginPath();
-      ctx.moveTo(-16, -7);
-      ctx.lineTo(-16 - plumeLen, -4);
-      ctx.lineTo(-16, -1);
-      ctx.moveTo(-16, 1);
-      ctx.lineTo(-16 - plumeLen, 4);
-      ctx.lineTo(-16, 7);
+      ctx.moveTo(-15, -10);
+      ctx.lineTo(-15 - outerLen, -5);
+      ctx.lineTo(-15, -1);
+      ctx.moveTo(-15, 1);
+      ctx.lineTo(-15 - outerLen, 5);
+      ctx.lineTo(-15, 10);
+      ctx.fill();
+
+      ctx.fillStyle = isCyan ? '#e0f2fe' : '#fef3c7';
+      ctx.beginPath();
+      ctx.moveTo(-15, -7);
+      ctx.lineTo(-15 - innerLen, -5);
+      ctx.lineTo(-15, -3);
+      ctx.moveTo(-15, 3);
+      ctx.lineTo(-15 - innerLen, 5);
+      ctx.lineTo(-15, 7);
       ctx.fill();
     }
 
@@ -555,19 +612,30 @@ export class StarHarborRenderer {
     }
     ctx.restore();
 
-    // High-contrast nameplate & carried pod count pill
-    const badge = pods.length > 0 ? `${tug.name} [${pods.length}]` : tug.name;
-    const statusTag = !tug.connected ? ' [离线保护]' : '';
-    ctx.font = '700 11.5px system-ui, sans-serif';
+    // Screen-space compensated high-contrast nameplate & carried pod badge (legible at 390px mobile!)
+    ctx.globalAlpha = 1;
+    const compactName = labelScale > 1.5 ? tug.name.replace(/^NavBot-/, 'Bot-').slice(0, 10) : tug.name;
+    const badge = pods.length > 0 ? `${compactName} [${pods.length}]` : compactName;
+    const statusTag = !tug.connected ? ' [离线]' : '';
+    const fontPx = Math.round(12 * Math.min(2.0, labelScale));
+    ctx.font = `800 ${fontPx}px system-ui, sans-serif`;
     ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
     const label = `${badge}${statusTag}`;
     const textW = ctx.measureText(label).width;
-    ctx.fillStyle = 'rgba(4, 10, 20, 0.82)';
+    const padX = Math.round(7 * Math.min(1.4, labelScale));
+    const boxH = fontPx + 8;
+    const placeBelow = tug.y < 76;
+    const yCenter = placeBelow ? SIM_CONFIG.TUG_RADIUS + boxH / 2 + 8 : -(SIM_CONFIG.TUG_RADIUS + boxH / 2 + 8);
+    ctx.fillStyle = 'rgba(4, 10, 20, 0.94)';
+    ctx.strokeStyle = !tug.connected ? '#f87171' : (isCyan ? 'rgba(56,189,248,0.6)' : 'rgba(251,146,60,0.6)');
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.roundRect(-textW / 2 - 6, -SIM_CONFIG.TUG_RADIUS - 25, textW + 12, 17, 5);
+    ctx.roundRect(-textW / 2 - padX, yCenter - boxH / 2, textW + padX * 2, boxH, 6);
     ctx.fill();
-    ctx.fillStyle = !tug.connected ? '#fca5a5' : (isCyan ? '#bae6fd' : '#fde68a');
-    ctx.fillText(label, 0, -SIM_CONFIG.TUG_RADIUS - 12);
+    ctx.stroke();
+    ctx.fillStyle = !tug.connected ? '#fecaca' : (isCyan ? '#e0f2fe' : '#ffedd5');
+    ctx.fillText(label, 0, yCenter + 0.5);
 
     ctx.restore();
   }

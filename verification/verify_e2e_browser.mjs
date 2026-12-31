@@ -157,20 +157,25 @@ async function run() {
     await pageA.waitForFunction(() => window.__STARHARBOR_STATE__?.connected === true, { timeout: 6000 });
 
     const lobbyMetrics = await pageA.evaluate(() => {
-      const btn = document.querySelector('#quickBotBtn');
-      const cs = getComputedStyle(btn);
+      const btnP = document.querySelector('#quickBotBtn');
+      const btnS = document.querySelector('#joinCodeBtn');
+      const csP = getComputedStyle(btnP);
+      const csS = getComputedStyle(btnS);
       return {
         overflowX: document.documentElement.scrollWidth - window.innerWidth,
-        btnFg: cs.color,
-        btnBg: cs.backgroundColor,
+        primaryFg: csP.color,
+        primaryBg: csP.backgroundColor,
+        solarFg: csS.color,
+        solarBg: csS.backgroundColor,
         title: document.title,
       };
     });
-    const ratio = contrastRatio(lobbyMetrics.btnFg, lobbyMetrics.btnBg);
+    const ratioP = contrastRatio(lobbyMetrics.primaryFg, lobbyMetrics.primaryBg);
+    const ratioS = contrastRatio(lobbyMetrics.solarFg, lobbyMetrics.solarBg);
     record(
       'E2E-02',
-      lobbyMetrics.overflowX <= 0 && ratio >= 4.5,
-      `desktop_1440 overflowX=${lobbyMetrics.overflowX} primaryBtnContrast=${ratio}:1`
+      lobbyMetrics.overflowX <= 0 && ratioP >= 4.5 && ratioS >= 4.5,
+      `desktop_1440 overflowX=${lobbyMetrics.overflowX} primary=${ratioP}:1 solar=${ratioS}:1`
     );
     await snapPng(pageA, '01_lobby_desktop_1440.png');
 
@@ -261,19 +266,25 @@ async function run() {
     record('E2E-06', specBarVisible, `spectatorBarVisible=${specBarVisible} room=${roomCode}`);
     await snapPng(pageSpec, '04_spectator_mode_1280.png');
 
-    // --- E2E-07: Live Reload Auto-Reconnect via sessionStorage Token (and Reconnect Alert Banner) ---
+    // --- E2E-07: Authentic Live Socket Drop -> Real Reconnect Banner + Synced Pills -> Auto-Reconnect ---
     const playerIdBefore = await pageB.evaluate(() => window.__STARHARBOR_STATE__.playerId);
-    // Show reconnect banner cleanly during transient offline simulation before reload recovery
-    await pageB.evaluate(() => {
-      document.getElementById('reconnectBar').classList.remove('hidden');
-      document.body.classList.add('has-top-banner');
-    });
+    const liveRoomForDrop = srv.lobby.rooms.get(roomCode);
+    const bMember = liveRoomForDrop.members.get(playerIdBefore);
+    if (bMember?.meta?.conn) {
+      bMember.meta.conn.terminate();
+    }
+    await pageB.waitForFunction(
+      () =>
+        !document.getElementById('reconnectBar').classList.contains('hidden') &&
+        document.getElementById('connPill').textContent.includes('重连'),
+      { timeout: 4000 }
+    );
     await snapPng(pageB, '05_reconnect_banner.png');
-    await pageB.reload({ waitUntil: 'networkidle' });
     await pageB.waitForFunction(
       (expectedId) =>
         window.__STARHARBOR_STATE__?.playerId === expectedId &&
-        window.__STARHARBOR_STATE__?.status === 'playing',
+        window.__STARHARBOR_STATE__?.status === 'playing' &&
+        document.getElementById('reconnectBar').classList.contains('hidden'),
       playerIdBefore,
       { timeout: 7000 }
     );
@@ -281,7 +292,7 @@ async function run() {
     record(
       'E2E-07',
       recStateB.playerId === playerIdBefore && recStateB.roomCode === roomCode,
-      `reconnectedSameId=${recStateB.playerId === playerIdBefore} tick=${recStateB.tick}`
+      `authenticSocketDropAutoReconnected=${recStateB.playerId === playerIdBefore} tick=${recStateB.tick}`
     );
 
     // --- E2E-10: Match-End Settlement Recovery (Live End + Reload + Late Spectate + Zero Duplicate Victory SFX + Rematch) ---

@@ -41,7 +41,8 @@ node server/server.mjs --port 8741
 | `v0.2-tug-physics-sync` | `e22920a` | `0.2.0` | `TICKET-03..04` | 全 3 场景 | 30Hz 惯性拖船物理核、3 座对称星港、磁轨滑流与牵引挂载质量减速 |
 | `v0.3-beam-docking` | `cc4a96e` | `0.3.0` | `TICKET-05..06` | 全 3 场景 | 电磁牵引打断、漂浮货柜磁吸抢夺、泊位入港计分、120s 加时与 WebAudio 音效 |
 | `v0.4-predict-reconnect` | `75e9581` | `0.4.0` | `TICKET-07..08` | 全 3 场景 | 共享物理预测对账、15 秒会话令牌重连（离线保护+逾期 AI 补位）与 2v2 智能 Bot |
-| `v0.5-release` | 见 `design_docs/07_version_scene_map.json` | `0.5.0` | `TICKET-09..10` | 全 3 场景 | 只读观战席、0/50/150ms 对称延迟注入、跨结算重连恢复、触控摇杆与自动化验收套件 |
+| `v0.5-release` | `2c7702b` | `0.5.0` | `TICKET-09..10` | 全 3 场景 | 只读观战席、0/50/150ms 对称延迟注入、跨结算重连恢复、触控摇杆与自动化验收套件 |
+| **`main`（视觉 QA 精修与证据锚定版）** | 见 `git rev-parse HEAD` 与 `verification/verification_report.md` | `0.5.0` | 视觉 QA 精修 | 全 3 场景 | **完整保留原 5 个不可变 Tag 不动**，追加锚定 `v0.5-release` Commit SHA、随包 8 张 Chromium 实渲证据图与 10 项视觉 QA 整改（390px 铭牌/竖排泊位字号补偿、飘字胶囊防遮挡、1280×800 双列席位零裁切、真实断线状态胶囊同步、主/橙按钮 `5.93:1` / `7.31:1` WCAG AA 对比度与双层推进尾焰） |
 
 ---
 
