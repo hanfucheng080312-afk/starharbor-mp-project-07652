@@ -12,7 +12,7 @@
       <div class="brand">
         <img src="/assets/emblem_cyan.svg" width="34" height="34" alt="蓝航调度">
         <div>
-          <h1>星港调度战 · StarHarbor Online</h1>
+          <h1>星港调度战<span class="brand-en"> · StarHarbor Online</span></h1>
           <p class="subtitle">Node 原生 RFC 6455 · 4P 惯性拖船货柜抢运 · 预测对账 · 观战与延迟仿真</p>
         </div>
       </div>
@@ -28,7 +28,9 @@
         <span id="roomPill" class="pill">未入房</span>
         <span id="rttPill" class="pill">RTT -- ms</span>
         <button id="ghostBtn" class="btn compact" type="button" title="切换权威残影对比 (G)">残影 关</button>
-        <button id="muteBtn" class="btn compact" type="button" title="切换 WebAudio 音效 (M)">音效 开</button>
+        <button id="muteBtn" class="btn compact toggle-on" type="button" title="切换 WebAudio 音效 (M)">音效 开</button>
+        <button id="touchToggleBtn" class="btn compact" type="button" title="切换触屏摇杆与脉冲按钮">触控 关</button>
+        <button id="lobbyToggleBtn" class="btn compact lobby-toggle-btn hidden" type="button" title="展开或折叠调度大厅">大厅</button>
       </div>
     </header>
 
@@ -64,7 +66,7 @@
           </select>
         </div>
 
-        <div class="btn-row">
+        <div class="btn-row lobby-actions">
           <button id="quickBotBtn" class="btn primary" type="button">单人 AI 2v2</button>
           <button id="createRoomBtn" class="btn" type="button">创建等待房</button>
           <button id="startMatchBtn" class="btn solar" type="button" disabled>发令开局</button>
@@ -103,24 +105,29 @@
           <span id="tickInfo">Tick 0 · 货柜 0/3 · 脉冲就绪</span>
         </div>
 
-        <div class="canvas-wrap">
-          <canvas id="harborCanvas" width="1080" height="640"></canvas>
-          <div id="matchBanner" class="match-banner hidden" role="dialog" aria-live="polite">
-            <h2 id="bannerTitle">对局结算</h2>
-            <p id="bannerDetail"></p>
-            <div class="btn-row" style="justify-content:center;">
-              <button id="rematchBtn" class="btn primary" type="button">再来一局</button>
+        <div class="stage-play-area">
+          <div class="canvas-wrap">
+            <canvas id="harborCanvas" width="1080" height="640"></canvas>
+            <div id="arenaLabelLayer" class="arena-label-layer" aria-hidden="true"></div>
+            <div id="matchBanner" class="match-banner hidden" role="dialog" aria-live="polite">
+              <h2 id="bannerTitle">对局结算</h2>
+              <p id="bannerDetail"></p>
+              <div class="btn-row" style="justify-content:center;">
+                <button id="rematchBtn" class="btn primary" type="button">再来一局</button>
+              </div>
             </div>
           </div>
-        </div>
 
-        <div id="touchDock" class="touch-dock hidden" aria-label="移动端触控区">
-          <div id="touchStick" class="touch-stick" role="application" aria-label="360度推进摇杆">
-            <div class="stick-ring"></div>
-            <div id="touchPuck" class="stick-puck"></div>
-          </div>
-          <div class="touch-actions">
-            <button id="touchPulseBtn" class="btn solar touch-pulse-btn" type="button">牵引打断<br><small>PULSE</small></button>
+          <p id="ruleCue" class="stage-rule-cue">靠近货柜自动挂载，拖回己方泊位得分</p>
+
+          <div id="touchDock" class="touch-dock hidden" aria-label="移动端触控区">
+            <div id="touchStick" class="touch-stick" role="application" aria-label="360度推进摇杆">
+              <div class="stick-ring"></div>
+              <div id="touchPuck" class="stick-puck"></div>
+            </div>
+            <div class="touch-actions">
+              <button id="touchPulseBtn" class="btn solar touch-pulse-btn" type="button">牵引打断<br><small>PULSE</small></button>
+            </div>
           </div>
         </div>
 

@@ -1,18 +1,23 @@
 #!/usr/bin/env node
 /**
- * StarHarbor Online (星港调度战) — Bundled Headless Chromium Multi-Tab & Mobile Browser E2E Suite
+ * StarHarbor Online (星港调度战) — Bundled Headless Chromium Multi-Tab, 4-Client, Mobile & Tablet Browser E2E Suite
  *
  * Verifies in real Chromium browser contexts:
  *  E2E-01: Zero console errors, zero pageerrors, zero external requests (100% offline self-contained)
- *  E2E-02: Desktop 1440x900 lobby rendering, WCAG AA contrast on .btn.primary (>= 4.5:1), zero horizontal overflow
+ *  E2E-02: Desktop 1440x900 lobby rendering, WCAG AA contrast on .btn.primary & .btn.solar (>= 4.5:1), zero horizontal overflow
  *  E2E-03: Visible role="status" room error feedback (NOHERE -> ROOM_NOT_FOUND)
  *  E2E-04: Multi-tab real 2P+2Bot (4P 2v2) RFC 6455 live match, real WASD inertial thrust, Space Disruptor & G AUTH Ghost
  *  E2E-05: Live 150ms symmetric latency injection -> measured browser RTT elevation & danger pill
  *  E2E-06: Live 3rd tab Read-Only Spectator (spectator bar, focus selector, live tick advancement)
- *  E2E-07: Live disconnect & 15s session_token auto-reconnect preserving player slot & room
+ *  E2E-07: Authentic live socket drop -> real reconnect banner + synced pills -> 15s session_token auto-reconnect
  *  E2E-08: Direct room-switch stage cleanup (in-match -> create waiting room clears tick/score/timer cleanly)
- *  E2E-09: Mobile portrait 390x844 & 360x800: lobby-first above-the-fold -> in-match 360° touch stick & disruptor dock -> zero overflow
+ *  E2E-09-portrait: Mobile portrait 390x844 & 360x800 (lobby above-the-fold, CSS overlay labels >= 12px & non-overlapping,
+ *                   real touch-stick drag movement, real pulse tap cooldown, rule cue & touch dock inside viewport, 0 overflow)
+ *  E2E-09-landscape: Mobile landscape 844x390 (auto-collapsed lobby + toggle button, canvas + flanking left stick & right pulse
+ *                    + rule cue all strictly within 844x390 first screen with scrollY=0, real touch drag & pulse)
+ *  E2E-09-tablet: Touch tablet 1024x768 (auto-visible touch controls on >=981px touch device, viewport fit & manual toggle button)
  *  E2E-10: Match-end settlement recovery across reload, cross-finish reconnect, late spectate (no rematch button) & zero duplicate victory SFX + full rematch sync
+ *  E2E-11: 4 independent browser contexts in one room (0 bots, 4 distinct human players: 3 keyboard + 1 touch moving authoritatively)
  *
  * Usage:
  *   node --no-experimental-detect-module verification/verify_e2e_browser.mjs
@@ -97,6 +102,78 @@ function contrastRatio(fgRgb, bgRgb) {
   return Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100;
 }
 
+async function dragTouchStick(page, dx = 36, dy = 0, holdMs = 380) {
+  const box = await page.locator('#touchStick').boundingBox();
+  if (!box) throw new Error('#touchStick has no bounding box');
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx + dx, cy + dy, { steps: 6 });
+  await page.waitForTimeout(holdMs);
+  await page.mouse.up();
+}
+
+async function inspectOverlayLabels(page) {
+  return page.evaluate(() => {
+    const wrap = document.querySelector('.canvas-wrap').getBoundingClientRect();
+    const shipEls = [...document.querySelectorAll('#arenaLabelLayer .arena-tag[data-kind="ship"]')].filter(
+      (el) => el.style.display !== 'none'
+    );
+    const berthEls = [...document.querySelectorAll('#arenaLabelLayer .arena-tag[data-kind="berth"]')].filter(
+      (el) => el.style.display !== 'none'
+    );
+    const toBox = (el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        text: el.textContent,
+        fontSize: parseFloat(getComputedStyle(el).fontSize),
+        left: r.left,
+        top: r.top,
+        right: r.right,
+        bottom: r.bottom,
+        width: r.width,
+        height: r.height,
+      };
+    };
+    const ships = shipEls.map(toBox);
+    const berths = berthEls.map(toBox);
+    const all = [...ships, ...berths];
+    const minFontPx = all.length ? Math.min(...all.map((b) => b.fontSize)) : 0;
+    const minBerthHeightPx = berths.length ? Math.min(...berths.map((b) => b.height)) : 0;
+    const allInsideCanvas = all.every(
+      (b) => b.left >= wrap.left - 2 && b.top >= wrap.top - 2 && b.right <= wrap.right + 2 && b.bottom <= wrap.bottom + 2
+    );
+    let shipOverlapPairs = 0;
+    for (let i = 0; i < ships.length; i += 1) {
+      for (let j = i + 1; j < ships.length; j += 1) {
+        const a = ships[i];
+        const b = ships[j];
+        const ox = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (ox > 1 && oy > 1) shipOverlapPairs += 1;
+      }
+    }
+    let berthShipOverlapPairs = 0;
+    for (const s of ships) {
+      for (const b of berths) {
+        const ox = Math.min(s.right, b.right) - Math.max(s.left, b.left);
+        const oy = Math.min(s.bottom, b.bottom) - Math.max(s.top, b.top);
+        if (ox > 1 && oy > 1) berthShipOverlapPairs += 1;
+      }
+    }
+    return {
+      shipCount: ships.length,
+      berthCount: berths.length,
+      minFontPx,
+      minBerthHeightPx: Math.round(minBerthHeightPx),
+      allInsideCanvas,
+      shipOverlapPairs,
+      berthShipOverlapPairs,
+    };
+  });
+}
+
 async function run() {
   const pw = await loadPlaywright();
   const srv = createStarHarborServer({ port: 0, tickRate: 30, reconnectGraceMs: 15000, heartbeatMs: 0 });
@@ -167,15 +244,15 @@ async function run() {
         primaryBg: csP.backgroundColor,
         solarFg: csS.color,
         solarBg: csS.backgroundColor,
-        title: document.title,
+        ruleCue: document.getElementById('ruleCue')?.textContent?.trim() || '',
       };
     });
     const ratioP = contrastRatio(lobbyMetrics.primaryFg, lobbyMetrics.primaryBg);
     const ratioS = contrastRatio(lobbyMetrics.solarFg, lobbyMetrics.solarBg);
     record(
       'E2E-02',
-      lobbyMetrics.overflowX <= 0 && ratioP >= 4.5 && ratioS >= 4.5,
-      `desktop_1440 overflowX=${lobbyMetrics.overflowX} primary=${ratioP}:1 solar=${ratioS}:1`
+      lobbyMetrics.overflowX <= 0 && ratioP >= 4.5 && ratioS >= 4.5 && lobbyMetrics.ruleCue.includes('拖回己方泊位得分'),
+      `desktop_1440 overflowX=${lobbyMetrics.overflowX} primary=${ratioP}:1 solar=${ratioS}:1 ruleCue=ok`
     );
     await snapPng(pageA, '01_lobby_desktop_1440.png');
 
@@ -365,7 +442,11 @@ async function run() {
       `switchedClean tick=${switchState.tick} harbor=${switchState.harborId}`
     );
 
-    // --- E2E-09: Mobile Portrait 390x844 & 360x800 (Lobby-First -> In-Match 360° Touch Stick -> Zero Overflow) ---
+    await ctxA.close();
+    await ctxB.close();
+    await ctxSpec.close();
+
+    // --- E2E-09-portrait: Mobile Portrait 390x844 & 360x800 (CSS Overlay Labels >= 12px, Real Touch Drag + Pulse) ---
     for (const vp of [
       { width: 390, height: 844, snap: true },
       { width: 360, height: 800, snap: false },
@@ -385,31 +466,303 @@ async function run() {
 
       await pageMob.click('#quickBotBtn');
       await pageMob.waitForFunction(
-        () => window.__STARHARBOR_STATE__?.status === 'playing' && window.__STARHARBOR_STATE__?.tick >= 8,
+        () => window.__STARHARBOR_STATE__?.status === 'playing' && window.__STARHARBOR_STATE__?.tick >= 10,
         { timeout: 6000 }
       );
-      const mobMatch = await pageMob.evaluate(() => ({
-        overflowX: document.documentElement.scrollWidth - window.innerWidth,
-        touchVisible: !document.getElementById('touchDock').classList.contains('hidden'),
-        dockBottom: document.getElementById('touchDock').getBoundingClientRect().bottom,
-      }));
+      await pageMob.waitForTimeout(120);
+
+      const mobBefore = await pageMob.evaluate(() => {
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const inView = (id) => {
+          const r = document.getElementById(id).getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && r.left >= -1 && r.top >= -1 && r.right <= vw + 1 && r.bottom <= vh + 1;
+        };
+        const pillsClipped = [...document.querySelectorAll('.status-pills > *:not(.hidden)')].some((el) => {
+          const r = el.getBoundingClientRect();
+          return r.right > vw + 1;
+        });
+        return {
+          overflowX: document.documentElement.scrollWidth - vw,
+          touchVisible: !document.getElementById('touchDock').classList.contains('hidden'),
+          canvasInView: inView('harborCanvas'),
+          stickInView: inView('touchStick'),
+          pulseInView: inView('touchPulseBtn'),
+          ruleCueInView: inView('ruleCue'),
+          pillsClipped,
+          authPos: window.__STARHARBOR_STATE__.authPos,
+        };
+      });
+      const labelAudit = await inspectOverlayLabels(pageMob);
       if (vp.snap) await snapPng(pageMob, '06_mobile_390x844.png');
 
+      // Real touch-stick drag + pulse tap
+      await dragTouchStick(pageMob, 36, -12, 360);
+      await pageMob.click('#touchPulseBtn');
+      await pageMob.waitForTimeout(140);
+      const mobAfter = await pageMob.evaluate(() => ({
+        authPos: window.__STARHARBOR_STATE__.authPos,
+        tickInfo: document.getElementById('tickInfo').textContent,
+      }));
+      const touchDist = Math.round(
+        Math.hypot(mobAfter.authPos.x - mobBefore.authPos.x, mobAfter.authPos.y - mobBefore.authPos.y) * 10
+      ) / 10;
+      const pulseCooldownActive = mobAfter.tickInfo.includes('冷却');
+
       record(
-        `E2E-09-${vp.width}x${vp.height}`,
+        `E2E-09-portrait-${vp.width}x${vp.height}`,
         mobLobby.overflowX <= 0 &&
           mobLobby.quickBtnBottom <= vp.height &&
           !mobLobby.touchVisible &&
-          mobMatch.overflowX <= 0 &&
-          mobMatch.touchVisible,
-        `lobbyOverflow=${mobLobby.overflowX} quickBtnB=${Math.round(mobLobby.quickBtnBottom)} matchOverflow=${mobMatch.overflowX} touchDock=${mobMatch.touchVisible} dockB=${Math.round(mobMatch.dockBottom)}`
+          mobBefore.overflowX <= 0 &&
+          mobBefore.touchVisible &&
+          mobBefore.canvasInView &&
+          mobBefore.stickInView &&
+          mobBefore.pulseInView &&
+          mobBefore.ruleCueInView &&
+          !mobBefore.pillsClipped &&
+          labelAudit.shipCount === 4 &&
+          labelAudit.berthCount === 2 &&
+          labelAudit.minFontPx >= 12 &&
+          labelAudit.minBerthHeightPx >= 48 &&
+          labelAudit.allInsideCanvas &&
+          labelAudit.shipOverlapPairs === 0 &&
+          labelAudit.berthShipOverlapPairs === 0 &&
+          touchDist > 15 &&
+          pulseCooldownActive,
+        `overflow=${mobBefore.overflowX} inView=all pillsClipped=${mobBefore.pillsClipped} minLabelPx=${labelAudit.minFontPx} berthH=${labelAudit.minBerthHeightPx} overlaps=${labelAudit.shipOverlapPairs}/${labelAudit.berthShipOverlapPairs} touchDist=${touchDist} pulseCd=${pulseCooldownActive}`
       );
       await ctxMob.close();
     }
 
-    await ctxA.close();
-    await ctxB.close();
-    await ctxSpec.close();
+    // --- E2E-09-landscape: Mobile Landscape 844x390 (Flanking Stick & Pulse, Zero Scroll, Real Touch Input) ---
+    {
+      const ctxLand = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true });
+      const pageLand = await ctxLand.newPage();
+      attachWatchers(pageLand, 'mobile_landscape_844x390');
+      await pageLand.goto(baseUrl, { waitUntil: 'networkidle' });
+      await pageLand.waitForFunction(() => window.__STARHARBOR_STATE__?.connected === true, { timeout: 6000 });
+      await pageLand.fill('#pilotName', 'LandPilot');
+      await pageLand.click('#quickBotBtn');
+      await pageLand.waitForFunction(
+        () => window.__STARHARBOR_STATE__?.status === 'playing' && window.__STARHARBOR_STATE__?.tick >= 10,
+        { timeout: 6000 }
+      );
+      await pageLand.waitForTimeout(140);
+
+      const landMetrics = await pageLand.evaluate(() => {
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const rect = (id) => {
+          const r = document.getElementById(id).getBoundingClientRect();
+          return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), r: Math.round(r.right), b: Math.round(r.bottom) };
+        };
+        const canvas = rect('harborCanvas');
+        const stick = rect('touchStick');
+        const pulse = rect('touchPulseBtn');
+        const rule = rect('ruleCue');
+        const lobbyStyle = getComputedStyle(document.querySelector('.control-panel'));
+        const inside = (o) => o.w > 0 && o.h > 0 && o.x >= -1 && o.y >= -1 && o.r <= vw + 1 && o.b <= vh + 1;
+        return {
+          vw,
+          vh,
+          scrollY: window.scrollY,
+          overflowX: document.documentElement.scrollWidth - vw,
+          lobbyCollapsed: lobbyStyle.display === 'none',
+          lobbyBtnVisible: !document.getElementById('lobbyToggleBtn').classList.contains('hidden'),
+          canvas,
+          stick,
+          pulse,
+          rule,
+          allInFirstScreen: inside(canvas) && inside(stick) && inside(pulse) && inside(rule),
+          flankingClean: stick.r <= canvas.x + 2 && pulse.x >= canvas.r - 2,
+          authPos: window.__STARHARBOR_STATE__.authPos,
+        };
+      });
+      const landLabels = await inspectOverlayLabels(pageLand);
+      await snapPng(pageLand, '09_mobile_landscape_844x390.png');
+
+      // Real touch stick drag & pulse tap in landscape
+      await dragTouchStick(pageLand, 34, 14, 360);
+      await pageLand.click('#touchPulseBtn');
+      await pageLand.waitForTimeout(140);
+      const landAfter = await pageLand.evaluate(() => ({
+        authPos: window.__STARHARBOR_STATE__.authPos,
+        tickInfo: document.getElementById('tickInfo').textContent,
+      }));
+      const landMove = Math.round(
+        Math.hypot(landAfter.authPos.x - landMetrics.authPos.x, landAfter.authPos.y - landMetrics.authPos.y) * 10
+      ) / 10;
+      const landPulseCd = landAfter.tickInfo.includes('冷却');
+
+      // Test lobby toggle button open & close in landscape
+      await pageLand.click('#lobbyToggleBtn');
+      const lobbyOpened = await pageLand.evaluate(
+        () => getComputedStyle(document.querySelector('.control-panel')).display !== 'none'
+      );
+      await pageLand.click('#lobbyToggleBtn');
+      const lobbyReClosed = await pageLand.evaluate(
+        () => getComputedStyle(document.querySelector('.control-panel')).display === 'none'
+      );
+
+      record(
+        'E2E-09-landscape-844x390',
+        landMetrics.scrollY === 0 &&
+          landMetrics.overflowX <= 0 &&
+          landMetrics.lobbyCollapsed &&
+          landMetrics.lobbyBtnVisible &&
+          landMetrics.allInFirstScreen &&
+          landMetrics.flankingClean &&
+          landLabels.minFontPx >= 12 &&
+          landLabels.minBerthHeightPx >= 48 &&
+          landLabels.berthShipOverlapPairs === 0 &&
+          landMove > 15 &&
+          landPulseCd &&
+          lobbyOpened &&
+          lobbyReClosed,
+        `scrollY=${landMetrics.scrollY} canvas=${JSON.stringify(landMetrics.canvas)} stick=${JSON.stringify(landMetrics.stick)} pulse=${JSON.stringify(landMetrics.pulse)} minLabelPx=${landLabels.minFontPx} move=${landMove} pulseCd=${landPulseCd} lobbyToggle=${lobbyOpened}/${lobbyReClosed}`
+      );
+      await ctxLand.close();
+    }
+
+    // --- E2E-09-tablet: Touch Tablet 1024x768 (Auto-Visible Touch Controls + Manual Toggle) ---
+    {
+      const ctxTab = await browser.newContext({ viewport: { width: 1024, height: 768 }, hasTouch: true });
+      const pageTab = await ctxTab.newPage();
+      attachWatchers(pageTab, 'tablet_touch_1024x768');
+      await pageTab.goto(baseUrl, { waitUntil: 'networkidle' });
+      await pageTab.waitForFunction(() => window.__STARHARBOR_STATE__?.connected === true, { timeout: 6000 });
+      await pageTab.fill('#pilotName', 'TabletPilot');
+      await pageTab.click('#quickBotBtn');
+      await pageTab.waitForFunction(
+        () => window.__STARHARBOR_STATE__?.status === 'playing' && window.__STARHARBOR_STATE__?.tick >= 10,
+        { timeout: 6000 }
+      );
+      await pageTab.waitForTimeout(120);
+
+      const tabMetrics = await pageTab.evaluate(() => {
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const inView = (id) => {
+          const r = document.getElementById(id).getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && r.left >= -1 && r.top >= -1 && r.right <= vw + 1 && r.bottom <= vh + 1;
+        };
+        return {
+          overflowX: document.documentElement.scrollWidth - vw,
+          touchVisible: window.__STARHARBOR_STATE__.touchDockVisible,
+          canvasInView: inView('harborCanvas'),
+          stickInView: inView('touchStick'),
+          pulseInView: inView('touchPulseBtn'),
+          rosterBottom: Math.round(document.getElementById('rosterBox').getBoundingClientRect().bottom),
+          panelOverflow: document.querySelector('.control-panel').getBoundingClientRect().bottom > vh + 1,
+        };
+      });
+      await snapPng(pageTab, '10_tablet_touch_1024x768.png');
+
+      // Manual toggle off -> on
+      await pageTab.click('#touchToggleBtn');
+      const hiddenAfterToggle = await pageTab.evaluate(() => window.__STARHARBOR_STATE__.touchDockVisible === false);
+      await pageTab.click('#touchToggleBtn');
+      const visibleAgain = await pageTab.evaluate(() => window.__STARHARBOR_STATE__.touchDockVisible === true);
+
+      record(
+        'E2E-09-tablet-1024x768',
+        tabMetrics.overflowX <= 0 &&
+          tabMetrics.touchVisible &&
+          tabMetrics.canvasInView &&
+          tabMetrics.stickInView &&
+          tabMetrics.pulseInView &&
+          tabMetrics.rosterBottom <= 768 &&
+          !tabMetrics.panelOverflow &&
+          hiddenAfterToggle &&
+          visibleAgain,
+        `overflow=${tabMetrics.overflowX} autoTouch=${tabMetrics.touchVisible} rosterBottom=${tabMetrics.rosterBottom} inView=all manualToggle=${hiddenAfterToggle}/${visibleAgain}`
+      );
+      await ctxTab.close();
+    }
+
+    // --- E2E-11: 4 Independent Browser Contexts in 1 Room (0 Bots, 3 Keyboard + 1 Touch Authoritative Movement) ---
+    {
+      const fourContexts = await Promise.all([
+        browser.newContext({ viewport: { width: 1280, height: 800 } }),
+        browser.newContext({ viewport: { width: 1280, height: 800 } }),
+        browser.newContext({ viewport: { width: 1280, height: 800 } }),
+        browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true }),
+      ]);
+      const pages = await Promise.all(fourContexts.map((c) => c.newPage()));
+      pages.forEach((p, idx) => attachWatchers(p, `fourClient_${idx}`));
+      await Promise.all(pages.map((p) => p.goto(baseUrl, { waitUntil: 'networkidle' })));
+      await Promise.all(
+        pages.map((p) => p.waitForFunction(() => window.__STARHARBOR_STATE__?.connected === true, { timeout: 6000 }))
+      );
+
+      await pages[0].fill('#pilotName', 'Human1');
+      await pages[0].selectOption('#harborSelect', 'harbor_02_slipstream_bay');
+      await pages[0].click('#createRoomBtn');
+      await pages[0].waitForFunction(() => Boolean(window.__STARHARBOR_STATE__?.roomCode), { timeout: 6000 });
+      const fourRoomCode = await pages[0].evaluate(() => window.__STARHARBOR_STATE__.roomCode);
+
+      for (let i = 1; i < 4; i += 1) {
+        await pages[i].fill('#pilotName', `Human${i + 1}`);
+        await pages[i].fill('#joinCodeInput', fourRoomCode);
+        await pages[i].click('#joinCodeBtn');
+        await pages[i].waitForFunction(
+          (code) => window.__STARHARBOR_STATE__?.roomCode === code,
+          fourRoomCode,
+          { timeout: 6000 }
+        );
+      }
+
+      await pages[0].click('#startMatchBtn');
+      await Promise.all(
+        pages.map((p) =>
+          p.waitForFunction(
+            () => window.__STARHARBOR_STATE__?.status === 'playing' && window.__STARHARBOR_STATE__?.tick >= 6,
+            { timeout: 6000 }
+          )
+        )
+      );
+
+      const starts = await Promise.all(pages.map((p) => p.evaluate(() => window.__STARHARBOR_STATE__)));
+      const distinctIds = new Set(starts.map((s) => s.playerId));
+      const distinctRooms = new Set(starts.map((s) => s.roomCode));
+
+      await Promise.all([
+        (async () => {
+          await pages[0].keyboard.down('KeyD');
+          await pages[0].waitForTimeout(350);
+          await pages[0].keyboard.up('KeyD');
+        })(),
+        (async () => {
+          await pages[1].keyboard.down('KeyA');
+          await pages[1].waitForTimeout(350);
+          await pages[1].keyboard.up('KeyA');
+        })(),
+        (async () => {
+          await pages[2].keyboard.down('KeyD');
+          await pages[2].waitForTimeout(350);
+          await pages[2].keyboard.up('KeyD');
+        })(),
+        dragTouchStick(pages[3], -34, 0, 350),
+      ]);
+      await pages[0].waitForTimeout(140);
+
+      const ends = await Promise.all(pages.map((p) => p.evaluate(() => window.__STARHARBOR_STATE__)));
+      const deltas = ends.map((e, i) =>
+        Math.round(Math.hypot(e.authPos.x - starts[i].authPos.x, e.authPos.y - starts[i].authPos.y) * 10) / 10
+      );
+
+      record(
+        'E2E-11-four-clients',
+        distinctIds.size === 4 &&
+          distinctRooms.size === 1 &&
+          starts.every((s) => s.botCount === 0 && s.playerCount === 4) &&
+          deltas.every((d) => d > 20),
+        `room=${fourRoomCode} distinctPlayers=${distinctIds.size} bots=0 deltas=${JSON.stringify(deltas)}`
+      );
+
+      await Promise.all(fourContexts.map((c) => c.close()));
+    }
 
     // --- E2E-01: Zero Console Errors, Zero Page Errors, Zero External Requests ---
     record(

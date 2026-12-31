@@ -1,8 +1,8 @@
 {
   "project_id": "starharbor-mp-project-07652",
   "chromium_version": "153.0.8010.12",
-  "executed_at_utc": "2026-12-31T04:28:45.037Z",
-  "assertions_passed": "11/11",
+  "executed_at_utc": "2026-12-31T05:02:19.053Z",
+  "assertions_passed": "14/14",
   "console_errors": [],
   "page_errors": [],
   "external_requests": [],
@@ -10,7 +10,7 @@
     {
       "id": "E2E-02",
       "pass": true,
-      "detail": "desktop_1440 overflowX=0 primary=5.93:1 solar=7.31:1"
+      "detail": "desktop_1440 overflowX=0 primary=5.93:1 solar=7.31:1 ruleCue=ok"
     },
     {
       "id": "E2E-03",
@@ -20,22 +20,22 @@
     {
       "id": "E2E-04",
       "pass": true,
-      "detail": "room=668EQ3 movedDx=68.3 showGhost=true players=4"
+      "detail": "room=J6EDR6 movedDx=72 showGhost=true players=4"
     },
     {
       "id": "E2E-05",
       "pass": true,
-      "detail": "latencyMs=150 rttMs=161 pill=\"pill danger\""
+      "detail": "latencyMs=150 rttMs=151 pill=\"pill danger\""
     },
     {
       "id": "E2E-06",
       "pass": true,
-      "detail": "spectatorBarVisible=true room=668EQ3"
+      "detail": "spectatorBarVisible=true room=J6EDR6"
     },
     {
       "id": "E2E-07",
       "pass": true,
-      "detail": "authenticSocketDropAutoReconnected=true tick=139"
+      "detail": "authenticSocketDropAutoReconnected=true tick=153"
     },
     {
       "id": "E2E-10",
@@ -48,14 +48,29 @@
       "detail": "switchedClean tick=0 harbor=harbor_03_reactor_drydock"
     },
     {
-      "id": "E2E-09-390x844",
+      "id": "E2E-09-portrait-390x844",
       "pass": true,
-      "detail": "lobbyOverflow=0 quickBtnB=319 matchOverflow=0 touchDock=true dockB=529"
+      "detail": "overflow=0 inView=all pillsClipped=false minLabelPx=12 berthH=57 overlaps=0/0 touchDist=74.9 pulseCd=true"
     },
     {
-      "id": "E2E-09-360x800",
+      "id": "E2E-09-portrait-360x800",
       "pass": true,
-      "detail": "lobbyOverflow=0 quickBtnB=319 matchOverflow=0 touchDock=true dockB=511"
+      "detail": "overflow=0 inView=all pillsClipped=false minLabelPx=12 berthH=57 overlaps=0/0 touchDist=69.2 pulseCd=true"
+    },
+    {
+      "id": "E2E-09-landscape-844x390",
+      "pass": true,
+      "detail": "scrollY=0 canvas={\"x\":187,\"y\":70,\"w\":478,\"h\":283,\"r\":665,\"b\":352} stick={\"x\":21,\"y\":161,\"w\":100,\"h\":100,\"r\":121,\"b\":261} pulse={\"x\":731,\"y\":173,\"w\":92,\"h\":76,\"r\":823,\"b\":249} minLabelPx=12 move=66.3 pulseCd=true lobbyToggle=true/true"
+    },
+    {
+      "id": "E2E-09-tablet-1024x768",
+      "pass": true,
+      "detail": "overflow=0 autoTouch=true rosterBottom=727 inView=all manualToggle=true/true"
+    },
+    {
+      "id": "E2E-11-four-clients",
+      "pass": true,
+      "detail": "room=D9AULH distinctPlayers=4 bots=0 deltas=[67,67,64.4,52.4]"
     },
     {
       "id": "E2E-01",
@@ -66,43 +81,53 @@
   "screenshots": [
     {
       "file": "verification/evidence/screenshots/01_lobby_desktop_1440.png",
-      "bytes": 343935,
-      "sha256": "07e1ead7f6e7568572a51ad550cba5cb03a246a69d14dec5ba85721ffbfada8b"
+      "bytes": 347672,
+      "sha256": "c74c91b8662d2e69fa0203fd68e233786ca00a3744b4504d043e32ecf7231755"
     },
     {
       "file": "verification/evidence/screenshots/07_ui_error_feedback_1440.png",
-      "bytes": 344020,
-      "sha256": "58f23225f71fe076ca8f383698b7574ae2192691c1a4e0ba512a5de5e995991e"
+      "bytes": 346907,
+      "sha256": "c3fd640154b86d3b14798307f53633d41adbf293f5e20792dd3c3a159578ae42"
     },
     {
       "file": "verification/evidence/screenshots/02_match_4p_ghost_active.png",
-      "bytes": 362517,
-      "sha256": "2be77fcd4a7f8ef65f7f10f38f7623378db803ecd7820da0b6e824637b4b15c5"
+      "bytes": 364660,
+      "sha256": "ed891297e33c1a3027ca4914625926283464d98b55dd84d7bc9da89b608a3fa1"
     },
     {
       "file": "verification/evidence/screenshots/03_latency_150ms_rtt.png",
-      "bytes": 356959,
-      "sha256": "46128dff4b77cdc7f14e04849942b0f9e125963832e647c50f9959639426c2d3"
+      "bytes": 357264,
+      "sha256": "6e639ebb6568e9296e23c1b05fcd4bb701ef5b4c1d35f2cf212a3fdf18d5513c"
     },
     {
       "file": "verification/evidence/screenshots/04_spectator_mode_1280.png",
-      "bytes": 319477,
-      "sha256": "b20794bc70f78581b52737c8b8a4a8255c8711a03716d92bec2093b25eac7d86"
+      "bytes": 336049,
+      "sha256": "6610808f113fcde0569f782026ba4d92ed4521891c3137a1bc104f835eac6d12"
     },
     {
       "file": "verification/evidence/screenshots/05_reconnect_banner.png",
-      "bytes": 323994,
-      "sha256": "3861ac63dd2a017a5d451281b9bec437bc91d5bea092de3c4b75be6e0f1e727d"
+      "bytes": 342274,
+      "sha256": "6eed3260f557215ef4e571aeb0dec95e02ddc0483130ac8a6abcee7c4d15cdf9"
     },
     {
       "file": "verification/evidence/screenshots/08_mobile_lobby_390x844.png",
-      "bytes": 119819,
-      "sha256": "81eca70591a096f554cb6330248fb925de174348342e58cebd8d6d881baf15e6"
+      "bytes": 128213,
+      "sha256": "701ad2696a908e75ee9582e5dfd9f2e33d8b9a000237d259d59915032798ac57"
     },
     {
       "file": "verification/evidence/screenshots/06_mobile_390x844.png",
-      "bytes": 128168,
-      "sha256": "a92eaea070ec5e1aa9ba576ab9fd46a1a1ea28cab9a8716b1888ff8393a31bd0"
+      "bytes": 134587,
+      "sha256": "9f7c195b01ed9f342e5509d584d7fb8d46ccab00c74524a45e7b8b943c4973f1"
+    },
+    {
+      "file": "verification/evidence/screenshots/09_mobile_landscape_844x390.png",
+      "bytes": 123391,
+      "sha256": "f5ab65816cff638e8de3208e2b298b251bd0d0b5721a577a71a3484fe2572ada"
+    },
+    {
+      "file": "verification/evidence/screenshots/10_tablet_touch_1024x768.png",
+      "bytes": 250416,
+      "sha256": "1745a762722c3030f8a63f2b8bf171f75c50b88bd6481596fdda4a8104bb34f7"
     }
   ]
 }

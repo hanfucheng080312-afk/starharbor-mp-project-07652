@@ -21,7 +21,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { HARBOR_IDS, SIM_CONFIG } from '../shared/constants.mjs';
 import { computeEffectiveMaxSpeed } from '../shared/physics.mjs';
+import { computeBotInput } from '../server/bot_ai.mjs';
 import { createStarHarborServer } from '../server/server.mjs';
 import { connectRfc6455Client } from '../server/ws_rfc6455.mjs';
 import {
@@ -436,19 +438,93 @@ async function checkMultiplayer() {
     throw new Error(`Target score closure failed: ${sim.status}/${sim.endReason}`);
   }
 
-  // Overtime sudden-death closure
+  // Overtime sudden-death state-machine branch (accelerated 1s timer to exercise tie -> overtime -> sudden-death dock)
   const simOT = createSimState({ harborId: 'harbor_03_reactor_drydock', matchDurationS: 1, targetScore: 12 });
   const oc = addPlayerToSim(simOT, { playerId: 'oc', name: 'OC', team: 'cyan', teamSlot: 0 });
   addPlayerToSim(simOT, { playerId: 'os', name: 'OS', team: 'solar', teamSlot: 0 });
   startSimMatch(simOT);
   for (let i = 0; i < 31; i += 1) stepSim(simOT);
-  if (!simOT.overtime || simOT.status !== 'playing') throw new Error('120s sudden-death overtime did not activate');
+  if (!simOT.overtime || simOT.status !== 'playing') throw new Error('Overtime sudden-death branch did not activate');
   oc.carriedPods = ['std'];
   oc.x = 60;
   oc.y = 300;
   stepSim(simOT);
   if (simOT.status !== 'finished' || simOT.endReason !== 'overtime_sudden_death') {
-    throw new Error(`Overtime sudden death closure failed: ${simOT.status}/${simOT.endReason}`);
+    throw new Error(`Overtime sudden-death branch closure failed: ${simOT.status}/${simOT.endReason}`);
+  }
+
+  // Natural 3-harbor AI regression (stock tick loop, zero manual score edits/teleportation, both 4-AI and 1-idle+3-AI)
+  const aiRegression = [];
+  for (const harborId of HARBOR_IDS) {
+    for (const nBots of [3, 4]) {
+      const simAi = createSimState({ harborId });
+      for (const [team, teamSlot] of [
+        ['cyan', 0],
+        ['cyan', 1],
+        ['solar', 0],
+        ['solar', 1],
+      ]) {
+        const playerId = `${team}${teamSlot}`;
+        addPlayerToSim(simAi, {
+          playerId,
+          name: playerId,
+          team,
+          teamSlot,
+          isBot: simAi.players.size >= 4 - nBots,
+        });
+      }
+      startSimMatch(simAi);
+      const evCounts = {};
+      const stallState = new Map();
+      const maxStallTicks = new Map();
+      const maxTicks = 300 * SIM_CONFIG.TICK_RATE;
+      while (simAi.status === 'playing' && simAi.tick < maxTicks) {
+        for (const p of simAi.players.values()) {
+          if (p.isBot) {
+            applyPlayerInput(simAi, p.playerId, {
+              ...computeBotInput(simAi, p),
+              seq: p.lastInputSeq + 1,
+            });
+          }
+        }
+        stepSim(simAi, SIM_CONFIG.DT);
+        for (const ev of simAi.events) {
+          evCounts[ev.kind] = (evCounts[ev.kind] || 0) + 1;
+        }
+        for (const p of simAi.players.values()) {
+          if (!p.isBot) continue;
+          let s = stallState.get(p.playerId);
+          if (!s || p.stunTicks > 0 || p.latchTargetId || Math.hypot(p.x - s.ax, p.y - s.ay) > 14) {
+            s = { ax: p.x, ay: p.y, run: 0 };
+          } else {
+            s.run += 1;
+          }
+          stallState.set(p.playerId, s);
+          maxStallTicks.set(p.playerId, Math.max(maxStallTicks.get(p.playerId) || 0, s.run));
+        }
+      }
+      const worstStallTicks = Math.max(0, ...maxStallTicks.values());
+      if (
+        simAi.status !== 'finished' ||
+        (evCounts.pod_latched || 0) < 4 ||
+        (evCounts.berth_docked || 0) < 2 ||
+        worstStallTicks > 90
+      ) {
+        throw new Error(
+          `AI 3-harbor regression failed (${harborId}, nBots=${nBots}): status=${simAi.status} tick=${simAi.tick} scores=${JSON.stringify(simAi.scores)} events=${JSON.stringify(evCounts)} worstStallTicks=${worstStallTicks}`
+        );
+      }
+      aiRegression.push({
+        harbor_id: harborId,
+        bots: nBots,
+        finish_tick: simAi.tick,
+        end_reason: simAi.endReason,
+        scores: { ...simAi.scores },
+        pod_latched: evCounts.pod_latched || 0,
+        berth_docked: evCounts.berth_docked || 0,
+        max_continuous_stall_ticks: worstStallTicks,
+      });
+    }
   }
 
   // 1. Live RFC 6455 Multi-Room Isolation + 4P 30Hz Sync + Latency + Spectator + Reconnect + Match-End Recovery
@@ -728,7 +804,8 @@ async function checkMultiplayer() {
         human_join_evicted_bot: botsAfterHumanJoin === 2,
       },
       target_score_closure: sim.endReason,
-      overtime_120s_closure: simOT.endReason,
+      overtime_sudden_death_branch: simOT.endReason,
+      ai_three_harbors_natural_closure: aiRegression,
       teardown_clean: true,
     };
   } finally {

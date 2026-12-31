@@ -2,14 +2,40 @@
  * StarHarbor Online (星港调度战) — 60fps HTML5 Canvas 2D Orbital Harbor Renderer
  * Renders orbital deck grid, slipstream magnetic rails, bulkheads, berth bays, cargo chutes,
  * distinct Cyan/Solar tugboat silhouettes, thruster plumes, dynamic tow tethers, disruptor waves & AUTH ghost.
+ * When labelLayerEl is provided, renders berth signage, ship nameplates/cargo counts, AUTH badge,
+ * event popups & idle lobby card in an independent CSS-pixel overlay (>= 12 CSS px) with deterministic
+ * overlap avoidance so mobile viewports never downscale text to illegible sub-8px glyphs.
  */
 
 import { SIM_CONFIG, TEAMS, getHarbor } from '/shared/constants.mjs';
 
+function rectsOverlap(a, b, pad = 2) {
+  return !(
+    a.x + a.w + pad <= b.x ||
+    b.x + b.w + pad <= a.x ||
+    a.y + a.h + pad <= b.y ||
+    b.y + b.h + pad <= a.y
+  );
+}
+
+function overlapArea(a, b, pad = 2) {
+  const ox = Math.min(a.x + a.w + pad, b.x + b.w + pad) - Math.max(a.x, b.x);
+  const oy = Math.min(a.y + a.h + pad, b.y + b.h + pad) - Math.max(a.y, b.y);
+  return ox > 0 && oy > 0 ? ox * oy : 0;
+}
+
+function clampVal(v, lo, hi) {
+  if (hi < lo) return lo;
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
 export class StarHarborRenderer {
-  constructor(canvas) {
+  constructor(canvas, { labelLayerEl = null } = {}) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
+    this.labelLayerEl = labelLayerEl;
+    this.labelPool = new Map();
+    this.popupSeq = 0;
     this.pulseRings = [];
     this.floatTexts = [];
     this.stars = [];
@@ -19,7 +45,7 @@ export class StarHarborRenderer {
       this.stars.push({
         x: (a - Math.floor(a)) * SIM_CONFIG.WORLD_WIDTH,
         y: (b - Math.floor(b)) * SIM_CONFIG.WORLD_HEIGHT,
-        r: (i % 3 === 0 ? 1.6 : 1.0),
+        r: i % 3 === 0 ? 1.6 : 1.0,
         alpha: 0.14 + (i % 5) * 0.06,
       });
     }
@@ -43,9 +69,11 @@ export class StarHarborRenderer {
           ttl: 24,
         });
       } else if (ev.kind === 'berth_docked') {
+        this.popupSeq += 1;
         this.floatTexts.push({
+          id: `p_${this.popupSeq}`,
           x: ev.x,
-          y: ev.y - SIM_CONFIG.TUG_RADIUS - 44,
+          y: ev.y - SIM_CONFIG.TUG_RADIUS - 36,
           text: `+${ev.points} 入港!`,
           color: ev.team === TEAMS.CYAN ? '#7dd3fc' : '#fde68a',
           border: ev.team === TEAMS.CYAN ? '#38bdf8' : '#fbbf24',
@@ -53,9 +81,11 @@ export class StarHarborRenderer {
           ttl: 44,
         });
       } else if (ev.kind === 'pods_knocked') {
+        this.popupSeq += 1;
         this.floatTexts.push({
+          id: `p_${this.popupSeq}`,
           x: ev.x,
-          y: ev.y - SIM_CONFIG.TUG_RADIUS - 46,
+          y: ev.y - SIM_CONFIG.TUG_RADIUS - 38,
           text: `牵引切断 -${ev.dropped_count}`,
           color: '#fecaca',
           border: '#f87171',
@@ -63,9 +93,11 @@ export class StarHarborRenderer {
           ttl: 40,
         });
       } else if (ev.kind === 'pod_stolen') {
+        this.popupSeq += 1;
         this.floatTexts.push({
+          id: `p_${this.popupSeq}`,
           x: ev.x,
-          y: ev.y - SIM_CONFIG.TUG_RADIUS - 44,
+          y: ev.y - SIM_CONFIG.TUG_RADIUS - 36,
           text: ev.pod_kind === 'core' ? '拦截核心 +2!' : '回收货柜',
           color: '#a7f3d0',
           border: '#34d399',
@@ -90,6 +122,7 @@ export class StarHarborRenderer {
     const W = SIM_CONFIG.WORLD_WIDTH;
     const H = SIM_CONFIG.WORLD_HEIGHT;
     const harbor = getHarbor(harborId || snapshot?.harbor_id);
+    const hasOverlay = Boolean(this.labelLayerEl);
     const cssWidth = this.canvas?.getBoundingClientRect?.().width || this.canvas?.clientWidth || W;
     const labelScale = Math.max(1, Math.min(2.25, 860 / Math.max(300, cssWidth)));
 
@@ -140,8 +173,8 @@ export class StarHarborRenderer {
     }
 
     // 3. Team Orbital Berth Bays
-    this._drawBerthBay(ctx, harbor.berths.cyan, TEAMS.CYAN, '蓝航泊位', labelScale);
-    this._drawBerthBay(ctx, harbor.berths.solar, TEAMS.SOLAR, '橙翼泊位', labelScale);
+    this._drawBerthBay(ctx, harbor.berths.cyan, TEAMS.CYAN, '蓝航泊位', labelScale, !hasOverlay);
+    this._drawBerthBay(ctx, harbor.berths.solar, TEAMS.SOLAR, '橙翼泊位', labelScale, !hasOverlay);
 
     // 4. Bulkheads & Drydock Gantries
     for (const wall of harbor.bulkheads) {
@@ -190,25 +223,33 @@ export class StarHarborRenderer {
     // 8. Tugboats (Authoritative Ghost + Predicted Local + Interpolated Remotes)
     const players = interpolatedPlayers || snapshot?.players || [];
     const authById = new Map((snapshot?.players || []).map((p) => [p.player_id, p]));
+    const authGhost = showGhost && localPlayerId && authById.has(localPlayerId) ? authById.get(localPlayerId) : null;
 
-    if (showGhost && localPlayerId && authById.has(localPlayerId)) {
-      this._drawAuthGhost(ctx, authById.get(localPlayerId), labelScale);
+    if (authGhost) {
+      this._drawAuthGhost(ctx, authGhost, labelScale, !hasOverlay);
     }
 
+    const drawnShips = [];
     for (const p of players) {
       const isLocal = p.player_id === localPlayerId;
       const drawState = isLocal && predictedLocal ? { ...p, ...predictedLocal } : p;
+      drawnShips.push({
+        tug: drawState,
+        isLocal,
+        isFocused: Boolean(spectatorFocusId && spectatorFocusId === p.player_id),
+      });
       this._drawTugboat(ctx, drawState, {
         isLocal,
         isFocused: Boolean(spectatorFocusId && spectatorFocusId === p.player_id),
         chutes,
         labelScale,
         nowMs,
+        drawLabel: !hasOverlay,
       });
     }
 
-    // 9. Floating score/intercept popups (capsule pill + anti-collision vertical offset above nameplates)
-    const placedPopups = [];
+    // 9. Advance floating event popups (drawn in CSS overlay when available, canvas fallback otherwise)
+    const activePopups = [];
     for (let i = this.floatTexts.length - 1; i >= 0; i -= 1) {
       const ft = this.floatTexts[i];
       ft.age += 1;
@@ -216,56 +257,299 @@ export class StarHarborRenderer {
         this.floatTexts.splice(i, 1);
         continue;
       }
-      const alpha = Math.min(1, (ft.ttl - ft.age) / 14);
-      const fontPx = Math.round(14 * Math.min(1.65, labelScale));
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.font = `800 ${fontPx}px system-ui, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      let py = Math.max(24, ft.y - ft.age * 0.85);
-      for (const prev of placedPopups) {
-        if (Math.abs(prev.x - ft.x) < 110 && Math.abs(prev.y - py) < fontPx + 12) {
-          py = Math.max(22, prev.y - (fontPx + 14));
-        }
-      }
-      placedPopups.push({ x: ft.x, y: py });
-      const tw = ctx.measureText(ft.text).width;
-      const padX = 9;
-      const boxH = fontPx + 10;
-      ctx.fillStyle = 'rgba(6, 13, 26, 0.92)';
-      ctx.strokeStyle = ft.border || ft.color;
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.roundRect(ft.x - tw / 2 - padX, py - boxH / 2, tw + padX * 2, boxH, 7);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = ft.color;
-      ctx.fillText(ft.text, ft.x, py + 0.5);
-      ctx.restore();
+      activePopups.push(ft);
     }
 
-    // Lobby / idle watermark if no active match snapshot (high-opacity card so central chute never bleeds through)
-    if (!snapshot || snapshot.status === 'lobby') {
-      ctx.save();
-      ctx.fillStyle = 'rgba(7, 16, 29, 0.94)';
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.roundRect(W / 2 - 245, H / 2 - 48, 490, 96, 12);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#f8fafc';
-      ctx.font = '800 19px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(`${harbor.name} · 等待调度发令`, W / 2, H / 2 - 8);
-      ctx.fillStyle = '#bae6fd';
-      ctx.font = '600 13.5px system-ui, sans-serif';
-      ctx.fillText('WASD 惯性推进 · Space/E 牵引打断脉冲 · 拖运货柜返回己方泊位', W / 2, H / 2 + 22);
-      ctx.restore();
+    if (!hasOverlay) {
+      const placedPopups = [];
+      for (const ft of activePopups) {
+        const alpha = Math.min(1, (ft.ttl - ft.age) / 14);
+        const fontPx = Math.round(14 * Math.min(1.65, labelScale));
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.font = `800 ${fontPx}px system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        let py = Math.max(24, ft.y - ft.age * 0.85);
+        for (const prev of placedPopups) {
+          if (Math.abs(prev.x - ft.x) < 110 && Math.abs(prev.y - py) < fontPx + 12) {
+            py = Math.max(22, prev.y - (fontPx + 14));
+          }
+        }
+        placedPopups.push({ x: ft.x, y: py });
+        const tw = ctx.measureText(ft.text).width;
+        const padX = 9;
+        const boxH = fontPx + 10;
+        ctx.fillStyle = 'rgba(6, 13, 26, 0.92)';
+        ctx.strokeStyle = ft.border || ft.color;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.roundRect(ft.x - tw / 2 - padX, py - boxH / 2, tw + padX * 2, boxH, 7);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x, py + 0.5);
+        ctx.restore();
+      }
+
+      if (!snapshot || snapshot.status === 'lobby') {
+        ctx.save();
+        ctx.fillStyle = 'rgba(7, 16, 29, 0.94)';
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(W / 2 - 245, H / 2 - 48, 490, 96, 12);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = '800 19px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`${harbor.name} · 等待调度发令`, W / 2, H / 2 - 8);
+        ctx.fillStyle = '#bae6fd';
+        ctx.font = '600 13.5px system-ui, sans-serif';
+        ctx.fillText('靠近货柜自动挂载，拖回己方泊位得分', W / 2, H / 2 + 22);
+        ctx.restore();
+      }
+    } else {
+      this._syncCssLabels({
+        harbor,
+        snapshot,
+        drawnShips,
+        authGhost,
+        activePopups,
+      });
     }
 
     ctx.restore();
+  }
+
+  _acquireLabelNode(key, kind, className) {
+    let el = this.labelPool.get(key);
+    if (!el) {
+      el = document.createElement('div');
+      el.dataset.key = key;
+      el.dataset.kind = kind;
+      this.labelLayerEl.appendChild(el);
+      this.labelPool.set(key, el);
+    }
+    if (el.className !== className) el.className = className;
+    if (el.style.display === 'none') el.style.display = '';
+    return el;
+  }
+
+  _placeNonOverlapping(sx, sy, sr, bw, bh, cw, ch, placed, { minX = 3, maxX = cw - 3 } = {}) {
+    const padEdge = 3;
+    const clampMinX = Math.max(padEdge, minX);
+    const clampMaxX = Math.max(clampMinX, maxX - bw);
+    const preferRight = sx < cw * 0.24;
+    const preferLeft = sx > cw * 0.76;
+    const primaryX = preferRight
+      ? Math.max(clampMinX, sx - bw * 0.25)
+      : preferLeft
+        ? Math.min(clampMaxX, sx - bw * 0.75)
+        : sx - bw * 0.5;
+
+    const candidates = [
+      { x: primaryX, y: sy - sr - bh - 4 },
+      { x: primaryX, y: sy + sr + 4 },
+      { x: sx + sr + 5, y: sy - bh * 0.5 },
+      { x: sx - sr - bw - 5, y: sy - bh * 0.5 },
+      { x: sx + sr * 0.35, y: sy - sr - bh - 4 },
+      { x: sx - sr * 0.35 - bw, y: sy - sr - bh - 4 },
+      { x: sx + sr * 0.35, y: sy + sr + 4 },
+      { x: sx - sr * 0.35 - bw, y: sy + sr + 4 },
+      { x: primaryX, y: sy - sr - bh * 2 - 8 },
+      { x: primaryX, y: sy + sr + bh + 8 },
+      { x: primaryX, y: sy - sr - bh * 3 - 12 },
+      { x: primaryX, y: sy + sr + bh * 2 + 12 },
+    ];
+
+    let bestRect = null;
+    let bestOverlap = Infinity;
+
+    for (const c of candidates) {
+      const rect = {
+        x: clampVal(c.x, clampMinX, clampMaxX),
+        y: clampVal(c.y, padEdge, ch - bh - padEdge),
+        w: bw,
+        h: bh,
+      };
+      let totalOverlap = 0;
+      for (const prev of placed) {
+        if (rectsOverlap(rect, prev, 2)) {
+          totalOverlap += overlapArea(rect, prev, 2);
+        }
+      }
+      if (totalOverlap === 0) {
+        placed.push(rect);
+        return rect;
+      }
+      if (totalOverlap < bestOverlap) {
+        bestOverlap = totalOverlap;
+        bestRect = rect;
+      }
+    }
+
+    const fallback = bestRect || {
+      x: clampVal(primaryX, clampMinX, clampMaxX),
+      y: clampVal(sy - sr - bh - 4, padEdge, ch - bh - padEdge),
+      w: bw,
+      h: bh,
+    };
+    placed.push(fallback);
+    return fallback;
+  }
+
+  _syncCssLabels({ harbor, snapshot, drawnShips, authGhost, activePopups }) {
+    const layer = this.labelLayerEl;
+    if (!layer) return;
+    const cw = this.canvas?.clientWidth || this.canvas?.getBoundingClientRect?.().width || 0;
+    const ch = this.canvas?.clientHeight || this.canvas?.getBoundingClientRect?.().height || 0;
+    if (cw < 20 || ch < 20) return;
+
+    const compact = cw < 560;
+    layer.classList.toggle('compact', compact);
+
+    const scaleX = cw / SIM_CONFIG.WORLD_WIDTH;
+    const scaleY = ch / SIM_CONFIG.WORLD_HEIGHT;
+    const activeKeys = new Set();
+    const placed = [];
+
+    // 1. Berth signage (explicit flex-column character spans — immune to vertical-rl font collapse, >= 12 CSS px)
+    let cyanBerthRightCss = 3;
+    let solarBerthLeftCss = cw - 3;
+    for (const [teamKey, labelText] of [
+      [TEAMS.CYAN, '蓝航泊位'],
+      [TEAMS.SOLAR, '橙翼泊位'],
+    ]) {
+      const berth = harbor.berths[teamKey];
+      const key = `berth_${teamKey}`;
+      activeKeys.add(key);
+      const el = this._acquireLabelNode(key, 'berth', `arena-tag berth ${teamKey}`);
+      if (el.dataset.labelText !== labelText) {
+        el.dataset.labelText = labelText;
+        el.innerHTML = [...labelText].map((ch) => `<span>${ch}</span>`).join('');
+      }
+      const bw = el.offsetWidth || (compact ? 20 : 24);
+      const bh = el.offsetHeight || (compact ? 56 : 66);
+      const bx = clampVal((berth.x + berth.w * 0.5) * scaleX - bw * 0.5, 2, cw - bw - 2);
+      const by = clampVal((berth.y + berth.h * 0.5) * scaleY - bh * 0.5, 2, ch - bh - 2);
+      el.style.transform = `translate3d(${Math.round(bx)}px, ${Math.round(by)}px, 0)`;
+      placed.push({ x: bx, y: by, w: bw, h: bh });
+      if (teamKey === TEAMS.CYAN) {
+        cyanBerthRightCss = Math.max(bx + bw + 3, (berth.x + berth.w) * scaleX + 2);
+      } else {
+        solarBerthLeftCss = Math.min(bx - 3, berth.x * scaleX - 2);
+      }
+    }
+
+    // 2. Ship nameplates + cargo counts (priority: self > carrying cargo > others, deterministic overlap staggering)
+    const prioritized = [...drawnShips].sort((a, b) => {
+      if (a.isLocal !== b.isLocal) return a.isLocal ? -1 : 1;
+      const pa = (a.tug.carried_pods || []).length;
+      const pb = (b.tug.carried_pods || []).length;
+      if (pa !== pb) return pb - pa;
+      return String(a.tug.player_id).localeCompare(String(b.tug.player_id));
+    });
+
+    const srCss = Math.max(7, SIM_CONFIG.TUG_RADIUS * scaleX);
+    const safeMinX = cw >= 320 ? cyanBerthRightCss : 3;
+    const safeMaxX = cw >= 320 ? solarBerthLeftCss : cw - 3;
+
+    for (const entry of prioritized) {
+      const { tug, isLocal } = entry;
+      const key = `ship_${tug.player_id}`;
+      activeKeys.add(key);
+      const pods = Array.isArray(tug.carried_pods) ? tug.carried_pods : [];
+      let baseName = tug.name;
+      if (compact) {
+        if (/^NavBot-/i.test(baseName)) {
+          baseName = baseName.replace(/^NavBot-/i, '');
+        } else if (baseName.length > 9) {
+          baseName = `${baseName.slice(0, 8)}…`;
+        }
+      }
+      const podText = pods.length > 0 ? ` [${pods.length}]` : '';
+      const offText = !tug.connected ? (compact ? ' 离线' : ' [离线]') : '';
+      const labelText = `${baseName}${podText}${offText}`;
+      const cls = `arena-tag ship ${tug.team}${isLocal ? ' self' : ''}${!tug.connected ? ' offline' : ''}`;
+      const el = this._acquireLabelNode(key, 'ship', cls);
+      if (el.textContent !== labelText) el.textContent = labelText;
+      el.style.opacity = '1';
+      const bw = el.offsetWidth || Math.max(38, labelText.length * (compact ? 7.2 : 8.4) + 12);
+      const bh = el.offsetHeight || (compact ? 18 : 21);
+      const sx = tug.x * scaleX;
+      const sy = tug.y * scaleY;
+      const pos = this._placeNonOverlapping(sx, sy, srCss, bw, bh, cw, ch, placed, {
+        minX: safeMinX,
+        maxX: safeMaxX,
+      });
+      el.style.transform = `translate3d(${Math.round(pos.x)}px, ${Math.round(pos.y)}px, 0)`;
+    }
+
+    // 3. AUTH ghost tag
+    if (authGhost) {
+      const key = 'auth_ghost';
+      activeKeys.add(key);
+      const el = this._acquireLabelNode(key, 'auth', 'arena-tag auth');
+      if (el.textContent !== 'AUTH') el.textContent = 'AUTH';
+      const bw = el.offsetWidth || 40;
+      const bh = el.offsetHeight || 17;
+      const pos = this._placeNonOverlapping(
+        authGhost.x * scaleX,
+        authGhost.y * scaleY,
+        srCss + 2,
+        bw,
+        bh,
+        cw,
+        ch,
+        placed
+      );
+      el.style.transform = `translate3d(${Math.round(pos.x)}px, ${Math.round(pos.y)}px, 0)`;
+    }
+
+    // 4. Floating combat / docking popups
+    for (const ft of activePopups) {
+      const key = ft.id;
+      activeKeys.add(key);
+      const el = this._acquireLabelNode(key, 'popup', 'arena-tag popup');
+      if (el.textContent !== ft.text) el.textContent = ft.text;
+      el.style.color = ft.color;
+      el.style.borderColor = ft.border || ft.color;
+      el.style.opacity = String(Math.min(1, (ft.ttl - ft.age) / 14).toFixed(2));
+      const bw = el.offsetWidth || Math.max(54, ft.text.length * 10 + 12);
+      const bh = el.offsetHeight || (compact ? 18 : 21);
+      const sx = ft.x * scaleX;
+      const sy = Math.max(18, (ft.y - ft.age * 0.85) * scaleY);
+      const pos = this._placeNonOverlapping(sx, sy, 2, bw, bh, cw, ch, placed);
+      el.style.transform = `translate3d(${Math.round(pos.x)}px, ${Math.round(pos.y)}px, 0)`;
+    }
+
+    // 5. Idle lobby card (shows unique harbor tactical note instead of duplicating #ruleCue)
+    if (!snapshot || snapshot.status === 'lobby') {
+      const key = 'lobby_card';
+      activeKeys.add(key);
+      const el = this._acquireLabelNode(key, 'lobby', 'arena-lobby-card');
+      const expectedTitle = compact ? `${harbor.name} · 待发令` : `${harbor.name} · 等待调度发令`;
+      const desc = harbor.description || '选择场景并点击「单人 AI 2v2」或「创建等待房」开局';
+      const sig = `${expectedTitle}|${desc}`;
+      if (el.dataset.sig !== sig) {
+        el.dataset.sig = sig;
+        el.innerHTML = `<strong>${expectedTitle}</strong><span>${desc}</span>`;
+      }
+    }
+
+    // Prune / hide inactive pooled nodes
+    for (const [key, el] of this.labelPool.entries()) {
+      if (!activeKeys.has(key)) {
+        if (key.startsWith('p_')) {
+          el.remove();
+          this.labelPool.delete(key);
+        } else {
+          el.style.display = 'none';
+        }
+      }
+    }
   }
 
   _drawSlipstreamLane(ctx, lane, nowMs) {
@@ -280,7 +564,7 @@ export class StarHarborRenderer {
 
     // Animated directional chevrons
     const horizontal = Math.abs(lane.ax) >= Math.abs(lane.ay);
-    const phase = ((nowMs * 0.055) % 28);
+    const phase = (nowMs * 0.055) % 28;
     ctx.strokeStyle = 'rgba(94, 234, 212, 0.58)';
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -313,7 +597,7 @@ export class StarHarborRenderer {
     ctx.restore();
   }
 
-  _drawBerthBay(ctx, rect, team, label, labelScale = 1) {
+  _drawBerthBay(ctx, rect, team, label, labelScale = 1, drawText = true) {
     const isCyan = team === TEAMS.CYAN;
     ctx.save();
     ctx.fillStyle = isCyan ? 'rgba(14, 165, 233, 0.18)' : 'rgba(249, 115, 22, 0.18)';
@@ -330,25 +614,26 @@ export class StarHarborRenderer {
     ctx.strokeRect(rect.x + 8, rect.y + 8, rect.w - 16, rect.h - 16);
     ctx.setLineDash([]);
 
-    // Upright vertically-stacked Chinese berth signage with screen-space floor compensation
-    const chars = [...label];
-    const fontPx = Math.round(15 * Math.min(1.55, labelScale));
-    const stepY = fontPx + 5;
-    const totalH = chars.length * stepY;
-    const cx = rect.x + rect.w / 2;
-    const startY = rect.y + rect.h / 2 - totalH / 2 + stepY / 2;
-    const pillW = Math.min(rect.w - 14, fontPx + 18);
-    ctx.fillStyle = 'rgba(5, 12, 24, 0.78)';
-    ctx.beginPath();
-    ctx.roundRect(cx - pillW / 2, rect.y + rect.h / 2 - totalH / 2 - 8, pillW, totalH + 16, 8);
-    ctx.fill();
+    if (drawText) {
+      const chars = [...label];
+      const fontPx = Math.round(15 * Math.min(1.55, labelScale));
+      const stepY = fontPx + 5;
+      const totalH = chars.length * stepY;
+      const cx = rect.x + rect.w / 2;
+      const startY = rect.y + rect.h / 2 - totalH / 2 + stepY / 2;
+      const pillW = Math.min(rect.w - 14, fontPx + 18);
+      ctx.fillStyle = 'rgba(5, 12, 24, 0.78)';
+      ctx.beginPath();
+      ctx.roundRect(cx - pillW / 2, rect.y + rect.h / 2 - totalH / 2 - 8, pillW, totalH + 16, 8);
+      ctx.fill();
 
-    ctx.fillStyle = isCyan ? '#e0f2fe' : '#ffedd5';
-    ctx.font = `800 ${fontPx}px system-ui, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    for (let i = 0; i < chars.length; i += 1) {
-      ctx.fillText(chars[i], cx, startY + i * stepY);
+      ctx.fillStyle = isCyan ? '#e0f2fe' : '#ffedd5';
+      ctx.font = `800 ${fontPx}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (let i = 0; i < chars.length; i += 1) {
+        ctx.fillText(chars[i], cx, startY + i * stepY);
+      }
     }
     ctx.restore();
   }
@@ -383,7 +668,9 @@ export class StarHarborRenderer {
     ctx.fillStyle = isCore ? 'rgba(245, 158, 11, 0.14)' : 'rgba(56, 189, 248, 0.12)';
     ctx.fill();
     ctx.strokeStyle = chute.available
-      ? (isCore ? '#fbbf24' : '#38bdf8')
+      ? isCore
+        ? '#fbbf24'
+        : '#38bdf8'
       : 'rgba(148, 163, 184, 0.45)';
     ctx.lineWidth = isCore ? 2.4 : 1.8;
     ctx.stroke();
@@ -399,7 +686,7 @@ export class StarHarborRenderer {
       }
     } else {
       ctx.fillStyle = '#cbd5e1';
-      ctx.font = '700 11px ui-monospace, monospace';
+      ctx.font = '700 12px ui-monospace, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(`${Math.ceil(chute.respawn_s || 0)}s`, 0, 0);
@@ -433,7 +720,7 @@ export class StarHarborRenderer {
     ctx.restore();
   }
 
-  _drawAuthGhost(ctx, auth, labelScale = 1) {
+  _drawAuthGhost(ctx, auth, labelScale = 1, drawText = true) {
     ctx.save();
     ctx.translate(auth.x, auth.y);
     ctx.setLineDash([5, 4]);
@@ -443,23 +730,25 @@ export class StarHarborRenderer {
     ctx.arc(0, 0, SIM_CONFIG.TUG_RADIUS + 5, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
-    const fontPx = Math.round(11 * Math.min(1.5, labelScale));
-    ctx.font = `800 ${fontPx}px ui-monospace, monospace`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const tagY = SIM_CONFIG.TUG_RADIUS + 14;
-    ctx.fillStyle = 'rgba(4, 18, 16, 0.88)';
-    ctx.beginPath();
-    ctx.roundRect(-22, tagY - fontPx / 2 - 3, 44, fontPx + 6, 4);
-    ctx.fill();
-    ctx.fillStyle = '#6ee7b7';
-    ctx.fillText('AUTH', 0, tagY);
+    if (drawText) {
+      const fontPx = Math.round(11 * Math.min(1.5, labelScale));
+      ctx.font = `800 ${fontPx}px ui-monospace, monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const tagY = SIM_CONFIG.TUG_RADIUS + 14;
+      ctx.fillStyle = 'rgba(4, 18, 16, 0.88)';
+      ctx.beginPath();
+      ctx.roundRect(-22, tagY - fontPx / 2 - 3, 44, fontPx + 6, 4);
+      ctx.fill();
+      ctx.fillStyle = '#6ee7b7';
+      ctx.fillText('AUTH', 0, tagY);
+    }
     ctx.restore();
   }
 
-  _drawTugboat(ctx, tug, { isLocal, isFocused, chutes, labelScale = 1, nowMs }) {
+  _drawTugboat(ctx, tug, { isLocal, isFocused, chutes, labelScale = 1, nowMs, drawLabel = true }) {
     const isCyan = tug.team === TEAMS.CYAN;
-    const heading = Number.isFinite(tug.heading) ? tug.heading : (isCyan ? 0 : Math.PI);
+    const heading = Number.isFinite(tug.heading) ? tug.heading : isCyan ? 0 : Math.PI;
     const speed = Math.hypot(tug.vx || 0, tug.vy || 0);
     const podScale = Math.min(1.35, 0.88 + 0.16 * labelScale);
 
@@ -514,7 +803,7 @@ export class StarHarborRenderer {
     // Focus / Local halo
     if (isLocal || isFocused) {
       ctx.strokeStyle = isFocused ? '#c4b5fd' : '#f8fafc';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
       ctx.arc(0, 0, SIM_CONFIG.TUG_RADIUS + 6, 0, Math.PI * 2);
       ctx.stroke();
@@ -612,30 +901,32 @@ export class StarHarborRenderer {
     }
     ctx.restore();
 
-    // Screen-space compensated high-contrast nameplate & carried pod badge (legible at 390px mobile!)
-    ctx.globalAlpha = 1;
-    const compactName = labelScale > 1.5 ? tug.name.replace(/^NavBot-/, 'Bot-').slice(0, 10) : tug.name;
-    const badge = pods.length > 0 ? `${compactName} [${pods.length}]` : compactName;
-    const statusTag = !tug.connected ? ' [离线]' : '';
-    const fontPx = Math.round(12 * Math.min(2.0, labelScale));
-    ctx.font = `800 ${fontPx}px system-ui, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const label = `${badge}${statusTag}`;
-    const textW = ctx.measureText(label).width;
-    const padX = Math.round(7 * Math.min(1.4, labelScale));
-    const boxH = fontPx + 8;
-    const placeBelow = tug.y < 76;
-    const yCenter = placeBelow ? SIM_CONFIG.TUG_RADIUS + boxH / 2 + 8 : -(SIM_CONFIG.TUG_RADIUS + boxH / 2 + 8);
-    ctx.fillStyle = 'rgba(4, 10, 20, 0.94)';
-    ctx.strokeStyle = !tug.connected ? '#f87171' : (isCyan ? 'rgba(56,189,248,0.6)' : 'rgba(251,146,60,0.6)');
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.roundRect(-textW / 2 - padX, yCenter - boxH / 2, textW + padX * 2, boxH, 6);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = !tug.connected ? '#fecaca' : (isCyan ? '#e0f2fe' : '#ffedd5');
-    ctx.fillText(label, 0, yCenter + 0.5);
+    // Fallback canvas nameplate when no CSS overlay container is attached
+    if (drawLabel) {
+      ctx.globalAlpha = 1;
+      const compactName = labelScale > 1.5 ? tug.name.replace(/^NavBot-/, 'Bot-').slice(0, 10) : tug.name;
+      const badge = pods.length > 0 ? `${compactName} [${pods.length}]` : compactName;
+      const statusTag = !tug.connected ? ' [离线]' : '';
+      const fontPx = Math.round(12 * Math.min(2.0, labelScale));
+      ctx.font = `800 ${fontPx}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const label = `${badge}${statusTag}`;
+      const textW = ctx.measureText(label).width;
+      const padX = Math.round(7 * Math.min(1.4, labelScale));
+      const boxH = fontPx + 8;
+      const placeBelow = tug.y < 76;
+      const yCenter = placeBelow ? SIM_CONFIG.TUG_RADIUS + boxH / 2 + 8 : -(SIM_CONFIG.TUG_RADIUS + boxH / 2 + 8);
+      ctx.fillStyle = 'rgba(4, 10, 20, 0.94)';
+      ctx.strokeStyle = !tug.connected ? '#f87171' : isCyan ? 'rgba(56,189,248,0.6)' : 'rgba(251,146,60,0.6)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(-textW / 2 - padX, yCenter - boxH / 2, textW + padX * 2, boxH, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = !tug.connected ? '#fecaca' : isCyan ? '#e0f2fe' : '#ffedd5';
+      ctx.fillText(label, 0, yCenter + 0.5);
+    }
 
     ctx.restore();
   }

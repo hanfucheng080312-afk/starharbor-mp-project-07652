@@ -28,15 +28,15 @@ starharbor-mp-project-07652/
 ├── server/                                # 零外部依赖 Node 20+ 权威联机服务端
 │   ├── ws_rfc6455.mjs                     # RFC 6455 WebSocket 服务端/客户端握手、分帧、掩码与心跳实现
 │   ├── room_sim.mjs                       # 30Hz 纯函数权威世界模拟核（牵引挂载/打断弹落/磁吸/泊位计分/加时）
-│   ├── bot_ai.mjs                         # 9 向隔墙避障 2v2 拖船补位 AI 状态机
+│   ├── bot_ai.mjs                         # 隔墙膨胀可视图 A* 寻路、队友分散与防停滞 2v2 拖船补位 AI
 │   ├── room_lobby.mjs                     # 多房间隔离、2v2 平衡分队、15s 令牌重连、观战席与对称延迟注入
 │   └── server.mjs                         # HTTP 静态托管 + /healthz + /ws 升级与完整 CLI 参数
 ├── client/                                # 零外链原生 HTML5 Canvas 2D + ES2022 + WebAudio 客户端
 │   ├── index.html                         # 大厅、观战条、延迟注入、星港画布、结算层与移动端触控结构
-│   ├── styles/starharbor.css              # WCAG AA 高对比深空星港响应式样式（支持 1440/1280/1024/390/360）
+│   ├── styles/starharbor.css              # WCAG AA 高对比深空星港响应式样式（1440/1280/1024/844×390/390×844/360×800）
 │   └── src/
 │       ├── prediction.js                  # 基于 shared/physics.mjs 的客户端本地预测、回滚对账与远端插值
-│       ├── renderer.js                    # 60fps Canvas 2D 渲染器（滑流/拖船尾焰/牵引链/脉冲波/AUTH 残影）
+│       ├── renderer.js                    # 60fps Canvas 2D 渲染器 + 独立 >=12 CSS px 防重叠标签覆盖层
 │       ├── sfx.js                         # 纯 WebAudio API 程序化合成音效引擎
 │       ├── touch_controls.js              # 移动端/触屏 360° 模拟推进摇杆与牵引打断按钮
 │       └── app.js                         # WS 状态机、sessionStorage 重连令牌、跨结算恢复与 E2E 只读遥测
@@ -51,7 +51,7 @@ starharbor-mp-project-07652/
 └── verification/                          # 自动化结构/版本/多客户端并发/合规校验与真浏览器 E2E 证据
     ├── verify_mp_pack.mjs                 # 核心零依赖 Node 验收套件（--check-* / --all）
     ├── audit_manifest.py                  # Python 3 标准库独立交叉审计脚本（SHA-256 / Schema / 脱敏）
-    ├── verify_e2e_browser.mjs             # 随包真无头 Chromium 多标签页联机与移动端竖屏 E2E 脚本
+    ├── verify_e2e_browser.mjs             # 随包真无头 Chromium 4 客户端联机、横竖屏与平板触控 E2E 脚本（14 项断言）
     ├── sha256_manifest.json               # 全仓文件 SHA-256 校验清单
     ├── evidence/                          # 真浏览器实跑输出（JSON 报告与原始 PNG 实渲截图）
     └── verification_report.md             # 洁净临时目录匿名 git clone --tags 复测原始日志
@@ -66,7 +66,7 @@ starharbor-mp-project-07652/
 | `.mjs` | UTF-8 · ES2022 Modules（严格 ESM） | `shared/`、`server/`、`verification/` | Node.js 20+ 原生标准库模块；通过 `node --no-experimental-detect-module` 严格复测 |
 | `.js` | UTF-8 · ES2022 Browser Modules | `client/src/` | 纯原生浏览器端 ES 模块，零打包器、零外部 CDN、零第三方前端框架 |
 | `.html` | UTF-8 · HTML5 | `client/index.html` | 单页语义入口，支持桌面键盘与移动端 360° 触控摇杆，零外域资源 |
-| `.css` | UTF-8 · CSS3 Custom Properties | `client/styles/` | WCAG AA 高对比度样式（主按钮 `#0369A1`/`#F8FAFC` `5.67:1`），多断点零横向溢出 |
+| `.css` | UTF-8 · CSS3 Custom Properties | `client/styles/` | WCAG AA 高对比度样式（主按钮 `5.93:1`、参战按钮 `7.31:1`），多断点及横屏首屏触控零溢出 |
 | `.json` | UTF-8 · RFC 8259 JSON（2 空格缩进） | 根目录、`design_docs/`、`verification/` | 25 帧协议 JSON Schema、5 版本场景双指纹表、全仓 SHA-256 清单与 E2E 实测 JSON |
 | `.svg` | UTF-8 · W3C SVG 1.1（纯矢量无外链） | `assets/` | 100% 原创程序化矢量徽章、货柜图标与三座星港拓扑蓝图 |
 | `.md` | UTF-8 · GitHub Flavored Markdown | 根目录、`design_docs/`、`verification/` | 交付说明、协议设计草案、研发工单 `TICKET-01..10`、溯源授权声明与洁净复测报告 |
@@ -84,7 +84,9 @@ starharbor-mp-project-07652/
 3. **`v0.3-beam-docking`**：电磁牵引打断技、货柜弹落与磁吸抢夺、泊位入港计分、120 秒零漂移突然死亡加时赛与 WebAudio 音效（`TICKET-05..06`）。
 4. **`v0.4-predict-reconnect`**：共享 `shared/physics.mjs` 客户端预测对账、15 秒会话令牌断线重连（离线保护 + 逾期 AI 补位）与 2v2 智能 Bot（`TICKET-07..08`）。
 5. **`v0.5-release`（`2c7702b`）**：只读观战席、`0 / 50 / 150 ms` 对称延迟注入、跨结算刷新/重连/观战面板恢复、移动端 360° 摇杆与完整 Node + Python + 真浏览器 E2E 验收套件（`TICKET-09..10`）。
-6. **`main` 视觉 QA 精修与证据锚定版（原 5 个 Tag 纹丝不动）**：在 `v0.5-release` 之上追加提交，精确锚定 `v0.5-release` Commit SHA、随包保存 8 张真无头 Chromium 实渲截图与 `e2e_run_result.json`，并落地独立视觉 QA 两轮复核通过（`0 P0 / 0 P1`）的全部 10 项整改（390px 移动端铭牌与直排中文泊位字号补偿、战斗飘字胶囊防重叠、1280×800 2×2 紧凑席位防裁切、真实断线重连顶栏状态胶囊同步、主按钮 `5.93:1` / 参战按钮 `7.31:1` WCAG AA 对比度强化、双层推进尾焰、防跨行断词房卡芯片与观战操作提示切换）。
+6. **`main` 独立复验整改与全端精修版（原 5 个 Tag 纹丝不动）**：在 `v0.5-release` 之上追加提交，精确锚定 `v0.5-release` Commit SHA 并随包保存 10 张真无头 Chromium 实渲截图与 `e2e_run_result.json`：
+   - **三图 AI 寻路修复与自然完赛回归**：`server/bot_ai.mjs` 升级为基于隔墙膨胀可视图的 A* 寻路 + 队友防叠聚 + 确定性停滞脱困，彻底解决 01/03 地图 Bot 隔墙停滞问题，并在 `verify_mp_pack.mjs` 中固化全 3 图（4-AI 与 1 挂机+3-AI）自然取货、交货、完赛与连续停滞上限回归校验（同步将原 `overtime_120s_closure` 更正为准确的 `overtime_sudden_death_branch`）。
+   - **移动横竖屏、触控平板与 CSS 像素标签层升级**：以触屏能力检测 + 顶栏「触控 开/关」手动切换取代单一 980px 断点；`844×390` 横屏开局自动折叠大厅（顶栏可一键切换）并将 360° 摇杆与脉冲键分置画布左右、全要素严格落于首屏无滚动；`1024×768` 触控平板自动启用触控区并确保当前房置顶与 2v2 席位不溢出；船名/货柜数/泊位标改为独立 CSS 像素层（`>=12 CSS px`、显式纵向汉字栈与确定性防重叠错开）并在战场下常驻「靠近货柜自动挂载，拖回己方泊位得分」规则提示；`verify_e2e_browser.mjs` 扩展至 14 项断言（含 4 独立浏览器真联机、横竖屏实操摇杆+脉冲、平板触控与标签防重叠校验）。
 
 任意历史里程碑单机检出与启动：
 

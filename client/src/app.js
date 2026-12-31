@@ -19,6 +19,8 @@ const els = {
   rttPill: document.getElementById('rttPill'),
   ghostBtn: document.getElementById('ghostBtn'),
   muteBtn: document.getElementById('muteBtn'),
+  touchToggleBtn: document.getElementById('touchToggleBtn'),
+  lobbyToggleBtn: document.getElementById('lobbyToggleBtn'),
   reconnectBar: document.getElementById('reconnectBar'),
   reconnectText: document.getElementById('reconnectText'),
   abortReconnectBtn: document.getElementById('abortReconnectBtn'),
@@ -43,6 +45,7 @@ const els = {
   harborTitle: document.getElementById('harborTitle'),
   tickInfo: document.getElementById('tickInfo'),
   canvas: document.getElementById('harborCanvas'),
+  arenaLabelLayer: document.getElementById('arenaLabelLayer'),
   matchBanner: document.getElementById('matchBanner'),
   bannerTitle: document.getElementById('bannerTitle'),
   bannerDetail: document.getElementById('bannerDetail'),
@@ -55,7 +58,7 @@ const els = {
   latencyBtns: [...document.querySelectorAll('.latency-btn')],
 };
 
-const renderer = new StarHarborRenderer(els.canvas);
+const renderer = new StarHarborRenderer(els.canvas, { labelLayerEl: els.arenaLabelLayer });
 const predictor = new ClientPredictor();
 const sfx = new StarHarborSfx();
 const keys = new Set();
@@ -81,6 +84,8 @@ const state = {
   playedVictoryEpochKey: null,
   reconnectTimer: null,
   pingTimer: null,
+  touchPref: 'auto', // 'auto' | 'on' | 'off'
+  landscapeLobbyOpen: false,
 };
 
 const touch = new TouchControls({
@@ -149,10 +154,46 @@ function updateControlsHint() {
   }
 }
 
+function detectTouchDevice() {
+  const coarse =
+    typeof window.matchMedia === 'function' &&
+    (window.matchMedia('(pointer: coarse)').matches || window.matchMedia('(any-pointer: coarse)').matches);
+  const maxTouch = typeof navigator !== 'undefined' && (navigator.maxTouchPoints > 0 || 'ontouchstart' in window);
+  return Boolean(coarse || maxTouch);
+}
+
+function isCompactLandscapeViewport() {
+  return window.innerHeight <= 520 && window.innerWidth > window.innerHeight;
+}
+
+function isTouchEnabled() {
+  if (state.touchPref === 'on') return true;
+  if (state.touchPref === 'off') return false;
+  return detectTouchDevice() || window.innerWidth <= 980;
+}
+
 function updateTouchDockVisibility() {
-  const isNarrow = window.innerWidth <= 980;
+  const compactLandscape = isCompactLandscapeViewport();
+  const touchEnabled = isTouchEnabled();
+  const activeStage = state.room?.status === 'playing' || state.room?.status === 'finished';
   const activePlayer = state.role === 'player' && state.room?.status === 'playing';
-  els.touchDock.classList.toggle('hidden', !(isNarrow && activePlayer));
+  const showTouch = touchEnabled && activePlayer;
+
+  document.body.classList.toggle('compact-landscape', compactLandscape);
+  document.body.classList.toggle('touch-active', showTouch);
+  document.body.classList.toggle('landscape-lobby-open', compactLandscape && state.landscapeLobbyOpen);
+
+  els.touchDock.classList.toggle('hidden', !showTouch);
+  if (els.touchToggleBtn) {
+    els.touchToggleBtn.textContent = touchEnabled ? '触控 开' : '触控 关';
+    els.touchToggleBtn.classList.toggle('toggle-on', touchEnabled);
+  }
+  if (els.lobbyToggleBtn) {
+    const showLobbyBtn = compactLandscape && activeStage;
+    els.lobbyToggleBtn.classList.toggle('hidden', !showLobbyBtn);
+    els.lobbyToggleBtn.textContent = state.landscapeLobbyOpen ? '回战场' : '大厅';
+    els.lobbyToggleBtn.classList.toggle('toggle-on', state.landscapeLobbyOpen);
+  }
 }
 
 function showFeedback(text, { spectateRoomCode = null } = {}) {
@@ -235,7 +276,7 @@ function clearMatchStageState(room) {
   els.timerPill.classList.remove('overtime');
   els.tickInfo.textContent = 'Tick 0 · 货柜 0/3 · 脉冲就绪';
   updateTouchDockVisibility();
-  if (window.innerWidth <= 980 && (!room || room.status === 'lobby')) {
+  if ((window.innerWidth <= 980 || isCompactLandscapeViewport()) && (!room || room.status === 'lobby' || room.status === 'playing')) {
     window.scrollTo({ top: 0, behavior: 'auto' });
   }
 }
@@ -271,10 +312,15 @@ function renderRoomList(rooms) {
   state.roomsCache = Array.isArray(rooms) ? rooms : [];
   els.roomList.innerHTML = '';
   if (state.roomsCache.length === 0) {
-    els.roomList.innerHTML = '<p class="empty-hint">暂无活跃房间，点击上方「单人 AI 2v2」或「创建等待房」</p>';
+    els.roomList.innerHTML = '<p class="empty-hint">暂无活跃房间，点击上方「单人 AI 2v2」或「创建等待房」开局</p>';
     return;
   }
-  for (const r of state.roomsCache) {
+  const orderedRooms = [...state.roomsCache].sort((a, b) => {
+    const aCur = a.room_code === state.roomCode ? 0 : 1;
+    const bCur = b.room_code === state.roomCode ? 0 : 1;
+    return aCur - bCur;
+  });
+  for (const r of orderedRooms) {
     const card = document.createElement('div');
     card.className = 'room-card';
     const info = document.createElement('div');
@@ -286,7 +332,7 @@ function renderRoomList(rooms) {
       `<span class="meta-chip">${statusText}</span>` +
       `<span class="meta-chip">${r.player_count}/${r.max_players}人</span>` +
       `<span class="meta-chip">观战 ${r.spectator_count || 0}</span>` +
-      `<span class="meta-chip">${r.scores.cyan}:${r.scores.solar}</span>` +
+      `<span class="meta-chip">比分 ${r.scores.cyan}:${r.scores.solar}</span>` +
       `</div>`;
 
     const actions = document.createElement('div');
@@ -348,18 +394,26 @@ function renderRoster(room) {
   updateSpectatorBar(room);
   updateTouchDockVisibility();
 
-  for (const m of room.members) {
+  const sortedMembers = [...room.members].sort((a, b) => {
+    if (a.team !== b.team) return a.team === 'cyan' ? -1 : 1;
+    return (a.team_slot || 0) - (b.team_slot || 0);
+  });
+
+  for (const m of sortedMembers) {
     const card = document.createElement('div');
     card.className = `member-card ${m.team}`;
-    const tags = [
+    const tagChips = [
       m.player_id === state.playerId ? '你' : '',
       m.is_host ? '房主' : '',
       m.is_bot ? 'AI' : '',
       !m.connected ? '离线保护' : '',
     ]
       .filter(Boolean)
-      .join(' · ');
-    card.innerHTML = `<strong>${m.name}${tags ? ` (${tags})` : ''}</strong><div class="room-meta">${TEAM_LABELS[m.team]} · 槽位 ${m.team_slot + 1}</div>`;
+      .map((t) => `<span class="meta-chip">${t}</span>`)
+      .join('');
+    card.innerHTML =
+      `<strong>${m.name}</strong>` +
+      `<div class="room-meta"><span class="meta-chip">${TEAM_LABELS[m.team]}</span><span class="meta-chip">槽位 ${m.team_slot + 1}</span>${tagChips}</div>`;
     els.rosterBox.appendChild(card);
   }
 }
@@ -451,6 +505,7 @@ function connect() {
       els.connPill.textContent = '在线 · 30Hz';
       els.connPill.className = 'pill ok';
       els.roomPill.textContent = `房间 ${msg.room_code}`;
+      if (msg.room?.status === 'playing') state.landscapeLobbyOpen = false;
       if (roomChanged || msg.room?.status === 'lobby') clearMatchStageState(msg.room);
       if (msg.snapshot) applySnapshot(msg.snapshot);
       else syncMatchBanner(msg.room, { playSound: false });
@@ -471,6 +526,7 @@ function connect() {
       els.connPill.textContent = '在线 · 30Hz';
       els.connPill.className = 'pill ok';
       els.roomPill.textContent = `观战 ${msg.room_code}`;
+      if (msg.room?.status === 'playing') state.landscapeLobbyOpen = false;
       if (roomChanged || msg.room?.status === 'lobby') clearMatchStageState(msg.room);
       if (msg.snapshot) applySnapshot(msg.snapshot);
       else syncMatchBanner(msg.room, { playSound: false });
@@ -489,6 +545,7 @@ function connect() {
       if (msg.room_code !== state.roomCode) return;
       state.room = msg.room;
       state.matchEpoch = msg.match_epoch || 1;
+      state.landscapeLobbyOpen = false;
       clearMatchStageState(msg.room);
       if (msg.snapshot) applySnapshot(msg.snapshot);
       renderRoster(msg.room);
@@ -537,6 +594,7 @@ function connect() {
 }
 
 window.addEventListener('resize', updateTouchDockVisibility);
+window.addEventListener('orientationchange', updateTouchDockVisibility);
 
 window.addEventListener('keydown', (e) => {
   if (document.activeElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
@@ -548,9 +606,11 @@ window.addEventListener('keydown', (e) => {
   } else if (e.code === 'KeyG') {
     state.showGhost = !state.showGhost;
     els.ghostBtn.textContent = state.showGhost ? '残影 开' : '残影 关';
+    els.ghostBtn.classList.toggle('toggle-on', state.showGhost);
   } else if (e.code === 'KeyM') {
     const muted = sfx.toggleMute();
     els.muteBtn.textContent = muted ? '音效 关' : '音效 开';
+    els.muteBtn.classList.toggle('toggle-on', !muted);
   }
   keys.add(e.code);
 });
@@ -622,11 +682,26 @@ function leaveLocalRoom() {
 els.ghostBtn.addEventListener('click', () => {
   state.showGhost = !state.showGhost;
   els.ghostBtn.textContent = state.showGhost ? '残影 开' : '残影 关';
+  els.ghostBtn.classList.toggle('toggle-on', state.showGhost);
 });
 els.muteBtn.addEventListener('click', () => {
   const muted = sfx.toggleMute();
   els.muteBtn.textContent = muted ? '音效 关' : '音效 开';
+  els.muteBtn.classList.toggle('toggle-on', !muted);
 });
+if (els.touchToggleBtn) {
+  els.touchToggleBtn.addEventListener('click', () => {
+    state.touchPref = isTouchEnabled() ? 'off' : 'on';
+    updateTouchDockVisibility();
+  });
+}
+if (els.lobbyToggleBtn) {
+  els.lobbyToggleBtn.addEventListener('click', () => {
+    state.landscapeLobbyOpen = !state.landscapeLobbyOpen;
+    updateTouchDockVisibility();
+    if (!state.landscapeLobbyOpen) window.scrollTo({ top: 0, behavior: 'auto' });
+  });
+}
 els.abortReconnectBtn.addEventListener('click', leaveLocalRoom);
 els.leaveRoomBtn.addEventListener('click', leaveLocalRoom);
 els.leaveSpectateBtn.addEventListener('click', leaveLocalRoom);
@@ -696,6 +771,10 @@ Object.defineProperty(window, '__STARHARBOR_STATE__', {
       bannerTitle: els.bannerTitle.textContent,
       rematchVisible: !els.rematchBtn.classList.contains('hidden'),
       touchDockVisible: !els.touchDock.classList.contains('hidden'),
+      touchEnabled: isTouchEnabled(),
+      touchPref: state.touchPref,
+      compactLandscape: isCompactLandscapeViewport(),
+      landscapeLobbyOpen: state.landscapeLobbyOpen,
       feedbackText: els.roomFeedback.classList.contains('hidden') ? '' : els.roomFeedback.textContent,
       victoryPlayedCount: sfx.victoryPlayedCount,
       predictionErrorPx: predictor.lastErrorPx,
@@ -710,4 +789,5 @@ Object.defineProperty(window, '__STARHARBOR_STATE__', {
 });
 
 connect();
+updateTouchDockVisibility();
 requestAnimationFrame(frame);
